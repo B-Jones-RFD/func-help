@@ -1,5 +1,178 @@
 import { describe, it, expect, vi } from 'vitest'
+import fc from 'fast-check'
 import { AsyncIO } from '../src/index.js'
+import { itObeysMonadLaws } from './test-utils.js'
+
+const settle = (io: AsyncIO<number>) =>
+  io.run().then(
+    (v) => ['ok', v] as const,
+    (e: unknown) => ['err', String(e)] as const
+  )
+
+const arbAsyncIO: fc.Arbitrary<AsyncIO<number>> = fc.oneof(
+  fc.integer().map((n) => AsyncIO.of(n)),
+  fc.integer().map((n) => AsyncIO.from(async () => n)),
+  fc.string().map((s) => AsyncIO.from<number>(() => Promise.reject(s)))
+)
+
+describe('AsyncIO laws', () => {
+  itObeysMonadLaws({
+    of: AsyncIO.of,
+    arb: arbAsyncIO,
+    equals: async (x, y) =>
+      JSON.stringify(await settle(x)) === JSON.stringify(await settle(y)),
+  })
+})
+
+describe('AsyncIO laziness', () => {
+  it('does not call the effect or any function when an AsyncIO is built', () => {
+    const effect = vi.fn(() => Promise.resolve(1))
+    const mapper = vi.fn((n: number) => n + 1)
+    const binder = vi.fn((n: number) => AsyncIO.of(n * 2))
+    const sideEffect = vi.fn()
+
+    AsyncIO.from(effect)
+      .map(mapper)
+      .flatMap(binder)
+      .bind(binder)
+      .tap(sideEffect)
+
+    expect(effect).not.toHaveBeenCalled()
+    expect(mapper).not.toHaveBeenCalled()
+    expect(binder).not.toHaveBeenCalled()
+    expect(sideEffect).not.toHaveBeenCalled()
+  })
+
+  it('calls the effect once for each run', async () => {
+    const effect = vi.fn(() => Promise.resolve(1))
+    const io = AsyncIO.from(effect).map((n) => n + 1)
+
+    await expect(io.run()).resolves.toBe(2)
+    expect(effect).toHaveBeenCalledTimes(1)
+    await expect(io.run()).resolves.toBe(2)
+    expect(effect).toHaveBeenCalledTimes(2)
+  })
+
+  it('runs the inner AsyncIO of flatMap once for each run', async () => {
+    const inner = vi.fn(() => Promise.resolve(10))
+    const io = AsyncIO.of(1).flatMap((n) =>
+      AsyncIO.from(inner).map((m) => m + n)
+    )
+
+    expect(inner).not.toHaveBeenCalled()
+    await expect(io.run()).resolves.toBe(11)
+    await expect(io.run()).resolves.toBe(11)
+    expect(inner).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('AsyncIO.of', () => {
+  it('resolves to the lifted value', async () => {
+    await expect(AsyncIO.of('a').run()).resolves.toBe('a')
+  })
+})
+
+describe('AsyncIO.from', () => {
+  it('resolves to the value the effect resolves to', async () => {
+    await expect(AsyncIO.from(async () => 7).run()).resolves.toBe(7)
+  })
+
+  it('rejects with the error the effect rejects with', async () => {
+    const error = new Error('from failed')
+    const io = AsyncIO.from<number>(() => Promise.reject(error))
+
+    await expect(io.run()).rejects.toBe(error)
+  })
+})
+
+describe('AsyncIO.map', () => {
+  it('resolves to the mapped value', async () => {
+    const mapper = vi.fn((n: number) => `${n}!`)
+    const io = AsyncIO.of(3).map(mapper)
+
+    await expect(io.run()).resolves.toBe('3!')
+    expect(mapper).toHaveBeenCalledTimes(1)
+    expect(mapper).toHaveBeenCalledWith(3)
+  })
+
+  it('does not call the mapper and rejects with the source error when the source rejects', async () => {
+    const error = new Error('source failed')
+    const mapper = vi.fn((n: number) => n + 1)
+    const source = AsyncIO.from<number>(() => Promise.reject(error))
+    const io = source.map(mapper)
+
+    await expect(io.run()).rejects.toBe(error)
+    expect(mapper).not.toHaveBeenCalled()
+  })
+
+  it('rejects with the mapper error when the mapper throws', async () => {
+    const error = new Error('mapper failed')
+    const io = AsyncIO.of(1).map((): number => {
+      throw error
+    })
+
+    await expect(io.run()).rejects.toBe(error)
+  })
+})
+
+describe('AsyncIO.flatMap', () => {
+  it('resolves to the value of the returned AsyncIO', async () => {
+    const binder = vi.fn((n: number) => AsyncIO.from(async () => n * 2))
+    const io = AsyncIO.of(4).flatMap(binder)
+
+    await expect(io.run()).resolves.toBe(8)
+    expect(binder).toHaveBeenCalledTimes(1)
+    expect(binder).toHaveBeenCalledWith(4)
+  })
+
+  it('rejects with the error of the returned AsyncIO when it rejects', async () => {
+    const error = new Error('inner failed')
+    const io = AsyncIO.of(1).flatMap(() =>
+      AsyncIO.from<number>(() => Promise.reject(error))
+    )
+
+    await expect(io.run()).rejects.toBe(error)
+  })
+
+  it('does not call the function and rejects with the source error when the source rejects', async () => {
+    const error = new Error('source failed')
+    const binder = vi.fn((n: number) => AsyncIO.of(n))
+    const source = AsyncIO.from<number>(() => Promise.reject(error))
+    const io = source.flatMap(binder)
+
+    await expect(io.run()).rejects.toBe(error)
+    expect(binder).not.toHaveBeenCalled()
+  })
+
+  it('rejects with the function error when the function throws', async () => {
+    const error = new Error('binder failed')
+    const io = AsyncIO.of(1).flatMap((): AsyncIO<number> => {
+      throw error
+    })
+
+    await expect(io.run()).rejects.toBe(error)
+  })
+})
+
+describe('AsyncIO.bind', () => {
+  it('behaves as flatMap', async () => {
+    const binder = vi.fn((n: number) => AsyncIO.of(n + 1))
+    const io = AsyncIO.of(1).bind(binder)
+
+    await expect(io.run()).resolves.toBe(2)
+    expect(binder).toHaveBeenCalledWith(1)
+  })
+
+  it('does not call the function and rejects with the source error when the source rejects', async () => {
+    const error = new Error('source failed')
+    const binder = vi.fn((n: number) => AsyncIO.of(n))
+    const source = AsyncIO.from<number>(() => Promise.reject(error))
+    const io = source.bind(binder)
+
+    await expect(io.run()).rejects.toBe(error)
+    expect(binder).not.toHaveBeenCalled()
+  })
+})
 
 describe('AsyncIO.tap', () => {
   it('runs the side effect with the value and resolves to the original value', async () => {

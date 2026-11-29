@@ -1,0 +1,245 @@
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
+import fc from 'fast-check'
+import { type Unit, IO } from '../src/index.js'
+import { itObeysMonadLaws } from './test-utils.js'
+
+describe('IO', () => {
+  const spyOnLog = () =>
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  let consoleMock: ReturnType<typeof spyOnLog>
+
+  beforeEach(() => {
+    consoleMock = spyOnLog()
+  })
+
+  afterEach(() => {
+    consoleMock.mockRestore()
+  })
+
+  const now: IO<Date> = IO.from(() => new Date())
+  const putStrLn = (msg: string): IO<Unit> =>
+    IO.from(() => {
+      console.log(msg)
+    })
+
+  const showTime: IO<Unit> = now
+    .map((date) => date.toISOString())
+    .flatMap(putStrLn)
+
+  it('should pass with correct data', () => {
+    showTime.run()
+    expect(consoleMock).toBeCalledTimes(1)
+  })
+})
+
+const arbIO: fc.Arbitrary<IO<number>> = fc.oneof(
+  fc.integer().map((n) => IO.of(n)),
+  fc.integer().map((n) => IO.from(() => n))
+)
+
+describe('IO laws', () => {
+  itObeysMonadLaws({
+    of: (n) => IO.of(n),
+    arb: arbIO,
+    equals: (x, y) => x.run() === y.run(),
+  })
+})
+
+describe('IO laziness', () => {
+  it('should not run the effect when built with from', () => {
+    const effect = vi.fn(() => 1)
+    IO.from(effect)
+    expect(effect).not.toHaveBeenCalled()
+  })
+
+  it('should not run the effect or f when built with map', () => {
+    const effect = vi.fn(() => 1)
+    const f = vi.fn((n: number) => n + 1)
+    IO.from(effect).map(f)
+    expect(effect).not.toHaveBeenCalled()
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('should not run the effect or f when built with flatMap', () => {
+    const effect = vi.fn(() => 1)
+    const inner = vi.fn(() => 2)
+    const f = vi.fn(() => IO.from(inner))
+    IO.from(effect).flatMap(f)
+    expect(effect).not.toHaveBeenCalled()
+    expect(f).not.toHaveBeenCalled()
+    expect(inner).not.toHaveBeenCalled()
+  })
+
+  it('should not run the effect or side effect when built with tap', () => {
+    const effect = vi.fn(() => 1)
+    const sideEffect = vi.fn()
+    IO.from(effect).tap(sideEffect)
+    expect(effect).not.toHaveBeenCalled()
+    expect(sideEffect).not.toHaveBeenCalled()
+  })
+
+  it('should not call the promise thunk when built with fromPromise', () => {
+    const thunk = vi.fn(() => Promise.resolve(1))
+    IO.fromPromise(thunk)
+    expect(thunk).not.toHaveBeenCalled()
+  })
+
+  it('should run every effect in a chain once per run', () => {
+    const effect = vi.fn(() => 1)
+    const f = vi.fn((n: number) => n + 1)
+    const inner = vi.fn(() => 10)
+    const k = vi.fn((n: number) => IO.from(inner).map((m) => m + n))
+    const sideEffect = vi.fn()
+    const io = IO.from(effect).map(f).flatMap(k).tap(sideEffect)
+
+    expect(io.run()).toBe(12)
+    for (const fn of [effect, f, k, inner, sideEffect]) {
+      expect(fn).toHaveBeenCalledTimes(1)
+    }
+
+    expect(io.run()).toBe(12)
+    for (const fn of [effect, f, k, inner, sideEffect]) {
+      expect(fn).toHaveBeenCalledTimes(2)
+    }
+  })
+
+  it('should run the effect again on each run and return its latest result', () => {
+    let count = 0
+    const io = IO.from(() => ++count)
+    expect(io.run()).toBe(1)
+    expect(io.run()).toBe(2)
+  })
+})
+
+describe('IO.of', () => {
+  it('should return the value from run', () => {
+    expect(IO.of(42).run()).toBe(42)
+  })
+
+  it('should return the same reference on each run', () => {
+    const value = { a: 1 }
+    const io = IO.of(value)
+    expect(io.run()).toBe(value)
+    expect(io.run()).toBe(value)
+  })
+})
+
+describe('IO.fromPromise', () => {
+  it('should return the promise the thunk returns from run', async () => {
+    const promise = Promise.resolve(7)
+    const thunk = vi.fn(() => promise)
+    const io = IO.fromPromise(thunk)
+    const result = io.run()
+    expect(result).toBe(promise)
+    expect(thunk).toHaveBeenCalledTimes(1)
+    await expect(result).resolves.toBe(7)
+  })
+
+  it('should return a rejecting promise from run when the thunk rejects', async () => {
+    const error = new Error('boom')
+    const io = IO.fromPromise(() => Promise.reject(error))
+    await expect(io.run()).rejects.toBe(error)
+  })
+
+  it('should throw from run, not from fromPromise, when the thunk throws', () => {
+    const error = new Error('boom')
+    const thunk = (): Promise<number> => {
+      throw error
+    }
+    const io = IO.fromPromise(thunk)
+    expect(() => io.run()).toThrow(error)
+  })
+})
+
+describe('IO.map', () => {
+  it('should apply f to the value', () => {
+    expect(
+      IO.of(2)
+        .map((n) => n * 3)
+        .run()
+    ).toBe(6)
+  })
+})
+
+describe('IO.flatMap', () => {
+  it('should run the IO that f returns', () => {
+    expect(
+      IO.of(2)
+        .flatMap((n) => IO.from(() => n + 5))
+        .run()
+    ).toBe(7)
+  })
+})
+
+describe('IO.bind', () => {
+  it('should behave as flatMap', () => {
+    expect(
+      IO.of(2)
+        .bind((n) => IO.of(`n=${n}`))
+        .run()
+    ).toBe('n=2')
+  })
+
+  it('should not run anything until run', () => {
+    const effect = vi.fn(() => 1)
+    const f = vi.fn((n: number) => IO.of(n))
+    const io = IO.from(effect).bind(f)
+    expect(effect).not.toHaveBeenCalled()
+    expect(f).not.toHaveBeenCalled()
+    expect(io.run()).toBe(1)
+    expect(f).toHaveBeenCalledWith(1)
+  })
+})
+
+describe('IO.tap', () => {
+  it('should pass the value to the side effect and keep the result', () => {
+    const sideEffect = vi.fn((n: number) => n * 100)
+    const result = IO.of(5).tap(sideEffect).run()
+    expect(sideEffect).toHaveBeenCalledTimes(1)
+    expect(sideEffect).toHaveBeenCalledWith(5)
+    expect(result).toBe(5)
+  })
+
+  it('should keep the same reference as the original value', () => {
+    const value = { a: 1 }
+    expect(
+      IO.of(value)
+        .tap(() => undefined)
+        .run()
+    ).toBe(value)
+  })
+})
+
+describe('IO throws', () => {
+  const error = new Error('boom')
+  const throwing = (): never => {
+    throw error
+  }
+
+  it('should throw from run, not from from, when the effect throws', () => {
+    const io = IO.from(throwing)
+    expect(() => io.run()).toThrow(error)
+  })
+
+  it('should throw from run, not from map, when f throws', () => {
+    const io = IO.of(1).map(throwing)
+    expect(() => io.run()).toThrow(error)
+  })
+
+  it('should throw from run, not from flatMap, when f throws', () => {
+    const io = IO.of(1).flatMap((): IO<number> => throwing())
+    expect(() => io.run()).toThrow(error)
+  })
+
+  it('should throw from run, not from tap, when the side effect throws', () => {
+    const io = IO.of(1).tap(throwing)
+    expect(() => io.run()).toThrow(error)
+  })
+
+  it('should not run later steps after a throw', () => {
+    const f = vi.fn((n: number) => n)
+    const io = IO.from(throwing).map(f)
+    expect(() => io.run()).toThrow(error)
+    expect(f).not.toHaveBeenCalled()
+  })
+})

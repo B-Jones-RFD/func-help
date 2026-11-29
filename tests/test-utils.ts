@@ -1,0 +1,61 @@
+import { it } from 'vitest'
+import fc from 'fast-check'
+import type { Monad } from '../src/index.js'
+
+/** What the law tests need to know about one monad, specialised to number values. */
+export interface MonadLawSubject<M extends Monad<number>> {
+  /** The pure constructor. */
+  of: (a: number) => M
+  /** Arbitrary values of the monad, covering every branch (Left and Right, ok and failed, …). */
+  arb: fc.Arbitrary<M>
+  /** Observational equality: run or fold both sides and compare. May be async (AsyncIO). */
+  equals: (x: M, y: M) => boolean | Promise<boolean>
+}
+
+/**
+ * Registers the functor and monad law tests for one type, as property tests.
+ *
+ * `map` and `flatMap` are called through the `Monad<number>` interface, which
+ * types their results as `Monad<number>`. Each class returns its own type, so
+ * the results are cast back to `M` here and callers need no casts.
+ */
+export function itObeysMonadLaws<M extends Monad<number>>(
+  s: MonadLawSubject<M>
+): void {
+  const fn = fc.func<[number], number>(fc.integer())
+  const kleisli = fc.func<[number], M>(s.arb)
+
+  it('map identity', () =>
+    fc.assert(
+      fc.asyncProperty(s.arb, async (m) => s.equals(m.map((a) => a) as M, m))
+    ))
+
+  it('map composition', () =>
+    fc.assert(
+      fc.asyncProperty(s.arb, fn, fn, async (m, f, g) =>
+        s.equals(m.map((a) => g(f(a))) as M, m.map(f).map(g) as M)
+      )
+    ))
+
+  it('flatMap left identity', () =>
+    fc.assert(
+      fc.asyncProperty(fc.integer(), kleisli, async (a, k) =>
+        s.equals(s.of(a).flatMap(k) as M, k(a))
+      )
+    ))
+
+  it('flatMap right identity', () =>
+    fc.assert(
+      fc.asyncProperty(s.arb, async (m) => s.equals(m.flatMap(s.of) as M, m))
+    ))
+
+  it('flatMap associativity', () =>
+    fc.assert(
+      fc.asyncProperty(s.arb, kleisli, kleisli, async (m, k, h) =>
+        s.equals(
+          m.flatMap(k).flatMap(h) as M,
+          m.flatMap((a) => k(a).flatMap(h)) as M
+        )
+      )
+    ))
+}

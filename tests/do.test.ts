@@ -1,5 +1,5 @@
 import { vi, describe, it, expect } from 'vitest'
-import { Do, Either, IO, State } from '../src/index.js'
+import { AsyncIO, Do, Either, Except, IO, State } from '../src/index.js'
 
 describe('Do with IO', () => {
   const DoIO = Do.with(IO.of)
@@ -31,6 +31,56 @@ describe('Do with IO', () => {
     expect(prog.run()).toStrictEqual(3)
     expect(effect).toHaveBeenCalledTimes(2)
   })
+
+  it('throws a generator error from run, not from the Do call', () => {
+    const error = new Error('boom')
+
+    const prog = DoIO(function* () {
+      yield IO.of(1)
+      throw error
+    }) as IO<never>
+
+    expect(() => prog.run()).toThrow(error)
+  })
+})
+
+describe('Do with AsyncIO', () => {
+  const DoAsyncIO = Do.with(AsyncIO.of)
+
+  it('awaits each step and resolves to the result', async () => {
+    const prog = DoAsyncIO(function* () {
+      const a: number = yield AsyncIO.of(1)
+      const b: number = yield AsyncIO.from(() => Promise.resolve(2))
+      return a + b
+    }) as AsyncIO<number>
+
+    await expect(prog.run()).resolves.toStrictEqual(3)
+  })
+
+  it('does not enter the generator before run', async () => {
+    const beforeFirstYield = vi.fn()
+
+    const prog = DoAsyncIO(function* () {
+      beforeFirstYield()
+      const a: number = yield AsyncIO.of(1)
+      return a
+    }) as AsyncIO<number>
+
+    expect(beforeFirstYield).toHaveBeenCalledTimes(0)
+    await expect(prog.run()).resolves.toStrictEqual(1)
+    expect(beforeFirstYield).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects the run promise with a generator error', async () => {
+    const error = new Error('boom')
+
+    const prog = DoAsyncIO(function* () {
+      yield AsyncIO.of(1)
+      throw error
+    }) as AsyncIO<never>
+
+    await expect(prog.run()).rejects.toBe(error)
+  })
 })
 
 describe('Do with Either', () => {
@@ -53,6 +103,51 @@ describe('Do with Either', () => {
 
     expect(result).toStrictEqual('Error: boom')
     expect(afterLeft).toHaveBeenCalledTimes(0)
+  })
+
+  it('throws a generator error from the Do call', () => {
+    const error = new Error('boom')
+
+    expect(() =>
+      DoEither(function* () {
+        yield Either.right<number, string>(1)
+        throw error
+      })
+    ).toThrow(error)
+  })
+})
+
+describe('Do with Except', () => {
+  const DoExcept = Do.with(Except.of)
+
+  it('short-circuits on a failure and skips the rest of the block', () => {
+    const afterFailed = vi.fn()
+
+    const prog = DoExcept(function* () {
+      const a: number = yield Except.ok(1)
+      yield Except.failed<number>(new Error('boom'))
+      afterFailed()
+      return a
+    }) as Except<number>
+
+    const result = prog.fold(
+      (err) => `Error: ${err.message}`,
+      (value) => `Value: ${value}`
+    )
+
+    expect(result).toStrictEqual('Error: boom')
+    expect(afterFailed).toHaveBeenCalledTimes(0)
+  })
+
+  it('throws a generator error from the Do call', () => {
+    const error = new Error('boom')
+
+    expect(() =>
+      DoExcept(function* () {
+        yield Except.ok(1)
+        throw error
+      })
+    ).toThrow(error)
   })
 })
 

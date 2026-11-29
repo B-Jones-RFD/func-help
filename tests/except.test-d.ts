@@ -31,3 +31,82 @@ describe('Except.match', () => {
     )
   })
 })
+
+describe('Except constructors', () => {
+  it('should infer the success type for ok and of', () => {
+    expectTypeOf(Except.ok(1)).toEqualTypeOf<Except<number>>()
+    expectTypeOf(Except.of('a')).toEqualTypeOf<Except<string>>()
+  })
+
+  it('should default failed to Except<never>', () => {
+    expectTypeOf(Except.failed(new Error('x'))).toEqualTypeOf<Except<never>>()
+    expectTypeOf(Except.failed<number>(new Error('x'))).toEqualTypeOf<
+      Except<number>
+    >()
+  })
+
+  it('should strip null and undefined in fromNullable', () => {
+    const value = null as string | null | undefined
+    expectTypeOf(
+      Except.fromNullable(value, () => new Error('missing'))
+    ).toEqualTypeOf<Except<string>>()
+  })
+
+  it('should infer the success type for tryCatch from the effect', () => {
+    expectTypeOf(Except.tryCatch(() => 1)).toEqualTypeOf<Except<number>>()
+    expectTypeOf(
+      Except.tryCatch(
+        () => 'a',
+        (e) => new Error(String(e))
+      )
+    ).toEqualTypeOf<Except<string>>()
+  })
+
+  it('should require onError in tryCatch to return an Error', () => {
+    Except.tryCatch(
+      () => 1,
+      // @ts-expect-error onError must return an Error
+      () => 'not an error'
+    )
+  })
+})
+
+describe('Except operations', () => {
+  const value = Except.ok(1)
+
+  it('should map to Except of the result type', () => {
+    expectTypeOf(value.map((n) => String(n))).toEqualTypeOf<Except<string>>()
+  })
+
+  it('should flatMap and bind to Except of the inner type', () => {
+    expectTypeOf(value.flatMap((n) => Except.ok(n > 0))).toEqualTypeOf<
+      Except<boolean>
+    >()
+    expectTypeOf(value.bind((n) => Except.ok(String(n)))).toEqualTypeOf<
+      Except<string>
+    >()
+  })
+
+  it('should fold to the handlers result type', () => {
+    expectTypeOf(
+      value.fold(
+        (e) => e.message,
+        (n) => String(n)
+      )
+    ).toEqualTypeOf<string>()
+  })
+
+  it('should getOrElse to the success type', () => {
+    expectTypeOf(value.getOrElse(() => 0)).toEqualTypeOf<number>()
+  })
+
+  it('should require getOrElse fallback to return the success type', () => {
+    // @ts-expect-error fallback must return number
+    value.getOrElse(() => 'zero')
+  })
+
+  it('should return boolean from isError and isOk', () => {
+    expectTypeOf(value.isError()).toEqualTypeOf<boolean>()
+    expectTypeOf(value.isOk()).toEqualTypeOf<boolean>()
+  })
+})
