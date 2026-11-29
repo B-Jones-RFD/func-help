@@ -1,38 +1,48 @@
+/**
+ * Haskell's Either: a value that is a Left (usually an error) or a Right (a
+ * result), for callers who want failure as a value rather than a throw.
+ *
+ * @module
+ */
+
 import type { Monad } from '../types.js'
 
 /**
- * Either Monad
- *
- * Either<L, R> represents a value that is either a Left<L> (typically an error)
- * or a Right<R> (a successful computation).
+ * A value that is either a Left<L> (typically an error) or a Right<R> (a
+ * successful computation).
  *
  * Either<L, R> ≅ Left<L> | Right<R>
  *
- * Only the Right branch is considered for `map`/`flatMap` sequencing; the Left branch short‑circuits the chain.
+ * Only the Right branch is considered for `map`/`flatMap` sequencing; the Left
+ * branch short‑circuits the chain.
  *
- * A throw in a caller-supplied function propagates synchronously from the call that ran it and is not captured as a Left; only `tryCatch` captures throws, and only from `effect`.
+ * A throw in a caller-supplied function propagates synchronously from the call
+ * that ran it and is not captured as a Left; only `tryCatch` captures throws,
+ * and only from `effect`.
  *
- * @typeParam L usually the error type
- * @typeParam R usually the success value typ e
- *
+ * @typeParam L - Usually the error type.
+ * @typeParam R - Usually the success value type.
+ * @category Either
  * @example
- * type Err = string;
+ * import { Either } from '@b-jones-rfd/func-help'
+ *
+ * type Err = string
  *
  * const parseNumber = (s: string): Either<Err, number> => {
- *   const n = parseFloat(s);
- *   return isNaN(n) ? Either.left(`'${s}' is not a number`) : Either.right(n);
- * };
+ *   const n = parseFloat(s)
+ *   return isNaN(n) ? Either.left(`'${s}' is not a number`) : Either.right(n)
+ * }
  *
  * const reciprocal = (n: number): Either<Err, number> => {
- *   return n === 0 ? Either.left('division by zero') : Either.right(1 / n);
- * };
+ *   return n === 0 ? Either.left('division by zero') : Either.right(1 / n)
+ * }
  *
- * const program = parseNumber('10').flatMap(reciprocal);
+ * const program = parseNumber('10').flatMap(reciprocal)
  *
  * const result = program.fold(
  *   (err) => `Error: ${err}`,
  *   (value) => `Reciprocal is ${value}`
- * );
+ * )
  * // result === 'Reciprocal is 0.1'
  */
 export class Either<L, R> implements Monad<R> {
@@ -45,17 +55,60 @@ export class Either<L, R> implements Monad<R> {
    * Static constructors
    * -------------------------------------------------------------------- */
 
-  /** Construct left */
+  /**
+   * Wrap a value as a Left, Haskell's `Left`.
+   *
+   * `R` defaults to `never`, so name it when the Left must sit beside Rights
+   * of a known type, such as in a variable or array.
+   *
+   * @typeParam L - The Left type.
+   * @typeParam R - The Right type; defaults to `never`.
+   * @param value - The Left value, usually an error.
+   * @returns A Left holding `value`.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const missing = Either.left<string, number>('missing')
+   * missing.isLeft() // true
+   */
   static left<L, R = never>(value: L): Either<L, R> {
     return new Either<L, R>('left', value)
   }
 
-  /** Construct right */
+  /**
+   * Wrap a value as a Right, Haskell's `Right`.
+   *
+   * `R` comes first so it can be inferred from `value` while `L` is named
+   * explicitly, as in `Either.right<number, string>(1)`.
+   *
+   * @typeParam R - The Right type.
+   * @typeParam L - The Left type; defaults to `never`.
+   * @param value - The Right value.
+   * @returns A Right holding `value`.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const port = Either.right<number, string>(8080)
+   * port.getOrElse(() => 80) // 8080
+   */
   static right<R, L = never>(value: R): Either<L, R> {
     return new Either<L, R>('right', value)
   }
 
-  /** Pure */
+  /**
+   * Lift a value into a Right with no Left type.
+   *
+   * This is Haskell's `pure` (equivalently `Right`); the Left type is fixed at
+   * `never`, so use `Either.right` when the chain needs a Left type.
+   *
+   * @typeParam R - The Right type.
+   * @param value - The Right value.
+   * @returns A Right holding `value`, typed `Either<never, R>`.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.of(2).map((n) => n * 2) // Right(4)
+   */
   static of<R>(value: R): Either<never, R> {
     return Either.right(value)
   }
@@ -64,6 +117,20 @@ export class Either<L, R> implements Monad<R> {
    * Convert a nullable/undefinable value into an Either, using the provided
    * `onNull` thunk to create a Left value when the input is null or undefined.
    * If `onNull` throws, the error propagates from this call.
+   *
+   * `onNull` is a thunk so the Left is only built when it is needed.
+   *
+   * @typeParam L - The Left type `onNull` returns.
+   * @typeParam R - The non-null value type.
+   * @param value - The value that may be `null` or `undefined`.
+   * @param onNull - Builds the Left when `value` is `null` or `undefined`.
+   * @returns A Right holding `value`, or a Left holding `onNull()`.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const ports = new Map<string, number>([['api', 8080]])
+   * Either.fromNullable(ports.get('api'), () => 'no api port') // Right(8080)
+   * Either.fromNullable(ports.get('db'), () => 'no db port') // Left(...)
    */
   static fromNullable<L, R>(
     value: R | null | undefined,
@@ -75,10 +142,46 @@ export class Either<L, R> implements Monad<R> {
   /**
    * Run `effect`, returning its result as a Right, or what it throws as a Left.
    * Without `onError` the Left is the thrown value, typed `unknown`.
-   * Only a throw from `effect` is captured; if `onError` throws, the error
-   * propagates from this call.
+   *
+   * Haskell has no counterpart: it is the bridge from code that throws into
+   * Either. Only a throw from `effect` is captured.
+   *
+   * @typeParam R - The type `effect` returns.
+   * @param effect - The code that may throw.
+   * @returns A Right holding the result, or a Left holding the thrown value.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const parsed = Either.tryCatch((): unknown => JSON.parse('{'))
+   * parsed.isLeft() // true; the Left is the SyntaxError, typed unknown
    */
   static tryCatch<R>(effect: () => R): Either<unknown, R>
+  /**
+   * Run `effect`, returning its result as a Right, or what it throws mapped
+   * through `onError` as a Left.
+   *
+   * Haskell has no counterpart: it is the bridge from code that throws into
+   * Either, and `onError` gives the Left a type in place of `unknown`.
+   * Only a throw from `effect` is captured; if `onError` throws, the error
+   * propagates from this call.
+   *
+   * @typeParam R - The type `effect` returns.
+   * @typeParam E - The Left type `onError` returns.
+   * @param effect - The code that may throw.
+   * @param onError - Maps the thrown value to the Left.
+   * @returns A Right holding the result, or a Left holding `onError(thrown)`.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const parsed = Either.tryCatch(
+   *   (): unknown => JSON.parse('{'),
+   *   (e) => (e instanceof Error ? e.message : String(e))
+   * )
+   * parsed.fold(
+   *   (message) => `Invalid JSON: ${message}`,
+   *   () => 'ok'
+   * )
+   */
   static tryCatch<R, E>(
     effect: () => R,
     onError: (e: unknown) => E
@@ -98,10 +201,36 @@ export class Either<L, R> implements Monad<R> {
    * Inspectors
    * -------------------------------------------------------------------- */
 
+  /**
+   * Test whether this is a Left.
+   *
+   * It is a type guard, so the Right type narrows to `never` in the true
+   * branch.
+   *
+   * @returns `true` if this is a Left.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.left('boom').isLeft() // true
+   * Either.of(1).isLeft() // false
+   */
   isLeft(): this is Either<L, never> {
     return this.tag === 'left'
   }
 
+  /**
+   * Test whether this is a Right.
+   *
+   * It is a type guard, so the Left type narrows to `never` in the true
+   * branch.
+   *
+   * @returns `true` if this is a Right.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.of(1).isRight() // true
+   * Either.left('boom').isRight() // false
+   */
   isRight(): this is Either<never, R> {
     return this.tag === 'right'
   }
@@ -111,10 +240,18 @@ export class Either<L, R> implements Monad<R> {
    * -------------------------------------------------------------------- */
 
   /**
-   * Map the right value.
+   * Apply `f` to the Right value; a Left passes through unchanged.
    * If `f` throws, the error propagates from this call; it is not captured as a
    * Left (use `tryCatch` for that).
-   * @typeParam B New right type
+   *
+   * @typeParam B - The new Right type.
+   * @param f - The function to apply to the Right value.
+   * @returns A Right holding `f(value)`, or this Left.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.right<number, string>(3).map((n) => n * 2) // Right(6)
+   * Either.left<string, number>('bad').map((n) => n * 2) // Left('bad')
    */
   map<B>(f: (r: R) => B): Either<L, B> {
     return this.isRight()
@@ -123,10 +260,24 @@ export class Either<L, R> implements Monad<R> {
   }
 
   /**
-   * Monad bind / flatMap / chain.
+   * Chain a step that may itself fail; the first Left short-circuits.
    * If `f` throws, the error propagates from this call; it is not captured as a
    * Left (use `tryCatch` for that).
-   * @typeParam B New right type
+   *
+   * This is Haskell's `>>=`. `f` must return the same Left type, so every step
+   * in a chain shares one error type.
+   *
+   * @typeParam B - The new Right type.
+   * @param f - The next step, given the Right value.
+   * @returns The Either `f` returns, or this Left.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const half = (n: number): Either<string, number> =>
+   *   n % 2 === 0 ? Either.right(n / 2) : Either.left('odd')
+   *
+   * Either.right<number, string>(4).flatMap(half) // Right(2)
+   * Either.right<number, string>(3).flatMap(half) // Left('odd')
    */
   flatMap<B>(f: (r: R) => Either<L, B>): Either<L, B> {
     return this.isRight()
@@ -137,6 +288,19 @@ export class Either<L, R> implements Monad<R> {
   /**
    * Alias of {@link flatMap}. If `f` throws, the error propagates from this
    * call; it is not captured as a Left.
+   *
+   * Named after Haskell's `>>=` (bind) for callers who read the code as
+   * Haskell.
+   *
+   * @param f - The next step, given the Right value.
+   * @returns The Either `f` returns, or this Left.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const half = (n: number): Either<string, number> =>
+   *   n % 2 === 0 ? Either.right(n / 2) : Either.left('odd')
+   *
+   * Either.right<number, string>(4).bind(half) // Right(2)
    */
   bind = this.flatMap
 
@@ -145,10 +309,23 @@ export class Either<L, R> implements Monad<R> {
    * -------------------------------------------------------------------- */
 
   /**
-   * Fold the Either into a single value.
+   * Collapse the Either into one value by handling both branches.
    * If `onLeft` or `onRight` throws, the error propagates from this call.
-   * @param onLeft function to execute when left type
-   * @param onRight function to execute when right type
+   *
+   * This is Haskell's `either`, renamed after the common JavaScript name; the
+   * Left handler comes first, as in Haskell.
+   *
+   * @typeParam B - The type both handlers return.
+   * @param onLeft - Handles the Left value.
+   * @param onRight - Handles the Right value.
+   * @returns What the handler for this branch returns.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.left<string, number>('bad').fold(
+   *   (e) => e.length,
+   *   (n) => n
+   * ) // 3
    */
   fold<B>(onLeft: (l: L) => B, onRight: (r: R) => B): B {
     return this.isRight() ? onRight(this.value as R) : onLeft(this.value as L)
@@ -157,20 +334,57 @@ export class Either<L, R> implements Monad<R> {
   /**
    * Extract the Right value or provide a default derived from the Left.
    * If `fallback` throws, the error propagates from this call.
-   * @param fallback function to execute when left type
+   *
+   * This is Haskell's `fromRight`, but it takes a function of the Left rather
+   * than a plain default, so the fallback can use the error and is only
+   * computed for a Left.
+   *
+   * @param fallback - Builds the value to return for a Left, given the Left.
+   * @returns The Right value, or `fallback(left)`.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.right<number, string>(3).getOrElse(() => 0) // 3
+   * Either.left<string, number>('bad').getOrElse((e) => e.length) // 3
    */
   getOrElse(fallback: (l: L) => R): R {
     return this.isRight() ? (this.value as R) : fallback(this.value as L)
   }
 
-  /** Swap Left and Right branches. */
+  /**
+   * Swap Left and Right branches.
+   *
+   * @returns A Right holding the Left value, or a Left holding the Right value.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.left<string, number>('bad').swap() // Right('bad')
+   */
   swap(): Either<R, L> {
     return this.isRight()
       ? Either.left(this.value as R)
       : Either.right(this.value as L)
   }
 
-  /* Pattern matching. If a handler throws, the error propagates from this call. */
+  /**
+   * Pattern matching. If a handler throws, the error propagates from this call.
+   *
+   * Haskell has no counterpart; it uses `case` or `either`. Taking a handlers
+   * object names each branch at the call site, and the handlers may return
+   * different types.
+   *
+   * @typeParam T - The handlers object, with a `left` and a `right` function.
+   * @param handlers - A `left` handler for a Left and a `right` handler for a
+   *   Right.
+   * @returns What the handler for this branch returns.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.right<number, string>(3).match({
+   *   left: (e: string) => `Error: ${e}`,
+   *   right: (n: number) => n * 2,
+   * }) // 6, typed string | number
+   */
   match<T extends { left: (l: L) => any; right: (r: R) => any }>(
     handlers: T
   ): ReturnType<T['left']> | ReturnType<T['right']> {

@@ -1,3 +1,19 @@
-export * from './monads/index.js'
-export * from './types.js'
-export * from './utils/index.js'
+/**
+ * Haskell-style functional helpers for TypeScript, as classes: `Either`,
+ * `Except`, `IO`, `AsyncIO`, `State`, `StateT`, and `Do` notation over
+ * generators. Every export is listed here; anything not re-exported is
+ * internal.
+ *
+ * @module
+ */
+
+export type { AsyncEffect, Effect, Monad, StatePair, Unit } from './types.js'
+
+export { AsyncIO } from './monads/AsyncIO.js'
+export { Either } from './monads/Either.js'
+export { Except } from './monads/Except.js'
+export { IO } from './monads/IO.js'
+export { State } from './monads/State.js'
+export { StateT } from './monads/StateT.js'
+
+export { Do } from './utils/Do.js'

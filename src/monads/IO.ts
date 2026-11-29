@@ -1,27 +1,39 @@
+/**
+ * The `IO` monad: synchronous side effects held as values and performed only
+ * when `run()` is called, for callers who want to compose effects first.
+ *
+ * @module
+ */
+
 import type { Monad } from '../types.js'
 
 /**
- * IO Monad
+ * A synchronous side effect that has not run yet.
  *
- * The IO monad captures side‑effectful computations in a safe, referentially
- * transparent wrapper that can be composed without executing the effects
- * until `.run()` is invoked.
+ * Building and composing an `IO` performs nothing, so effects stay
+ * referentially transparent until `.run()` is invoked, once, at the edge of
+ * the program.
  *
- * A throw in an effect or a caller-supplied function is thrown from `run()`, not from the call that built the IO.
+ * A throw in an effect or a caller-supplied function is thrown from `run()`,
+ * not from the call that built the IO.
  *
+ * @typeParam A - The value the effect produces.
+ * @category IO
  * @example
- * type Unit = void;
- * const now: IO<Date> = IO.from(() => new Date());
+ * import { IO } from '@b-jones-rfd/func-help'
  *
- * const putStrLn = (msg: string): IO<Unit> => IO.from(() => {
- *   console.log(msg);
- * });
+ * const lines: string[] = []
+ * const now: IO<Date> = IO.from(() => new Date())
+ * const putStrLn = (msg: string): IO<void> =>
+ *   IO.from(() => {
+ *     lines.push(msg)
+ *   })
  *
- * const showTime: IO<Unit> = now
- *   .map(date => date.toISOString())
- *   .flatMap(putStrLn);
+ * const showTime: IO<void> = now
+ *   .map((date) => date.toISOString())
+ *   .flatMap(putStrLn)
  *
- * showTime.run();
+ * showTime.run() // lines now holds the ISO timestamp
  */
 export class IO<A> implements Monad<A> {
   private constructor(private readonly effect: () => A) {}
@@ -30,24 +42,64 @@ export class IO<A> implements Monad<A> {
    * Static constructors
    * -------------------------------------------------------------------- */
 
-  /** Pure lifts a value in to the IO context */
+  /**
+   * Lift a plain value into `IO` without any side effect.
+   *
+   * This is Haskell's `pure` (or `return`), named `of` after the JavaScript
+   * convention set by `Array.of`.
+   *
+   * @typeParam A - The value's type.
+   * @param value - The value the IO produces when run.
+   * @returns An `IO` that produces `value`.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const three: number = IO.of(3).run() // 3
+   */
   static of<A>(value: A): IO<A> {
     return new IO(() => value)
   }
 
   /**
-   * Wrap a side effect in IO
+   * Wrap a side effect in `IO` without running it.
+   *
    * If `effect` throws, the error is thrown from `run()`.
+   *
+   * @typeParam A - The value the effect produces.
+   * @param effect - The side effect to defer.
+   * @returns An `IO` that calls `effect` each time it is run.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const now: IO<number> = IO.from(() => Date.now())
+   * const ms: number = now.run()
    */
   static from<A>(effect: () => A): IO<A> {
     return new IO(effect)
   }
 
   /**
-   * Lift a Promise‑returning effect into IO<Promise<A>> so it can be composed
-   * with other IO actions before being awaited.
+   * Lift a Promise-returning effect into `IO<Promise<A>>` so it can be
+   * composed with other IO actions before being awaited.
+   *
    * If `promiseThunk` throws, the error is thrown from `run()`; if its promise
    * rejects, the promise `run()` returns rejects.
+   *
+   * Haskell has no direct counterpart: its `IO` covers asynchronous effects
+   * itself, while here the promise is kept as the value so `run()` stays
+   * synchronous.
+   *
+   * @typeParam A - The value the promise resolves to.
+   * @param promiseThunk - The effect that starts the asynchronous work.
+   * @returns An `IO` that calls `promiseThunk` each time it is run and
+   *   produces its promise.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const answer: IO<Promise<number>> = IO.fromPromise(() =>
+   *   Promise.resolve(42)
+   * )
+   * const pending: Promise<number> = answer.run()
    */
   static fromPromise<A>(promiseThunk: () => Promise<A>): IO<Promise<A>> {
     return new IO(promiseThunk)
@@ -57,35 +109,101 @@ export class IO<A> implements Monad<A> {
    * Monad operations
    * -------------------------------------------------------------------- */
 
-  /** Execute the encapsulated side effect and obtain its result */
+  /**
+   * Perform the side effect and return its result.
+   *
+   * Haskell has no safe equivalent: its runtime runs `main`, and the nearest
+   * function is `unsafePerformIO`, so call `run()` only at the program's edge.
+   *
+   * @returns The value the effect produces.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const value: string = IO.of('hello').run() // 'hello'
+   */
   run(): A {
     return this.effect()
   }
 
   /**
-   * Map the value.
+   * Transform the value the effect produces, without running it.
+   *
    * If `f` throws, the error is thrown from `run()`.
-   * @typeParam B New value type
+   *
+   * This is Haskell's `fmap`, named `map` after `Array.prototype.map`.
+   *
+   * @typeParam B - The new value type.
+   * @param f - The function to apply to the produced value.
+   * @returns An `IO` that produces `f` of this IO's value.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const doubled: number = IO.of(21)
+   *   .map((n) => n * 2)
+   *   .run() // 42
    */
   map<B>(f: (a: A) => B): IO<B> {
     return new IO(() => f(this.effect()))
   }
 
   /**
-   * Monad bind / flatMap / chain.
+   * Sequence a further effect that depends on this IO's value.
+   *
    * If `f` throws, the error is thrown from `run()`.
-   * @typeParam B New value type
+   *
+   * This is Haskell's `>>=`, named `flatMap` after `Array.prototype.flatMap`.
+   *
+   * @typeParam B - The value type of the next effect.
+   * @param f - The function that builds the next effect from the value.
+   * @returns An `IO` that runs this effect, then the one `f` returns.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const total: number = IO.of(2)
+   *   .flatMap((n) => IO.from(() => n + 1))
+   *   .run() // 3
    */
   flatMap<B>(f: (a: A) => IO<B>): IO<B> {
     return new IO(() => f(this.effect()).run())
   }
 
-  /** Alias of {@link flatMap}. If `f` throws, the error is thrown from `run()`. */
+  /**
+   * Alias of {@link flatMap}. If `f` throws, the error is thrown from `run()`.
+   *
+   * Named after Haskell's `>>=`, which is read "bind".
+   *
+   * @param f - The function that builds the next effect from the value.
+   * @returns An `IO` that runs this effect, then the one `f` returns.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const total: number = IO.of(2)
+   *   .bind((n) => IO.of(n + 1))
+   *   .run() // 3
+   */
   bind = this.flatMap
 
   /**
-   * Perform an additional side effect with the current value, keeping the original result
+   * Perform an additional side effect with the current value, keeping the
+   * original result.
+   *
    * If `sideEffect` throws, the error is thrown from `run()`.
+   *
+   * Haskell has no direct counterpart; the nearest is
+   * `io >>= \a -> f a >> pure a`.
+   *
+   * @param sideEffect - The effect to perform with the value; its return is
+   *   ignored.
+   * @returns An `IO` that produces this IO's value after `sideEffect` runs.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const seen: number[] = []
+   * const n: number = IO.of(7)
+   *   .tap((x) => {
+   *     seen.push(x)
+   *   })
+   *   .run() // 7, and seen is [7]
    */
   tap(sideEffect: (a: A) => void): IO<A> {
     return new IO(() => {
