@@ -18,34 +18,31 @@ jobs:
   publish:
     name: Publish
     runs-on: ubuntu-latest
+    # Approval gate: every run waits for Chris. The repository has an environment
+    # named `npm` with Chris as required reviewer, and the npm trusted publisher
+    # names the same environment.
+    environment: npm
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+      # Installs pnpm (the version in package.json devEngines) and Node, and
+      # caches the pnpm store. pnpm 11 publishes natively, without the npm CLI,
+      # and does the OIDC exchange for npm Trusted Publishing itself, so there is
+      # no NPM_TOKEN and no npm upgrade step.
+      - name: Set up pnpm and Node.js
+        uses: pnpm/setup@v3
         with:
-          run_install: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-          cache: 'pnpm'
-          cache-dependency-path: pnpm-lock.yaml
-
-      # npm Trusted Publishing currently requires npm 11.5.1+.
-      - name: Upgrade npm for Trusted Publishing
-        run: npm install --global npm@latest
+          runtime: node@24
+          cache: true
+          install: false
 
       - name: Display tool versions
         run: |
           node --version
           pnpm --version
-          npm --version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -58,10 +55,10 @@ jobs:
 
       - name: Create Release Pull Request or Publish
         id: changesets
-        uses: changesets/action@v1.9.0
+        uses: changesets/action@v2.1.2
         with:
-          publish: pnpm run release
-          commit: 'chore: release packages'
-          title: 'chore: release packages'
+          publish-script: pnpm run release
+          commit-message: 'chore: release packages'
+          pr-title: 'chore: release packages'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

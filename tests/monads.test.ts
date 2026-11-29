@@ -1,5 +1,5 @@
 import { vi, describe, it, expect, afterAll } from 'vitest'
-import { type Unit, Either, IO, State, Except } from '../src'
+import { type Unit, Either, IO, State, Except } from '../src/index.js'
 
 describe('Either', () => {
   type Err = string

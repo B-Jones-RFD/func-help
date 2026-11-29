@@ -1,4 +1,4 @@
-import type { Monad } from '../types'
+import type { Monad } from '../types.js'
 
 /**
  * Except Monad

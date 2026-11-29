@@ -1,4 +1,4 @@
-import type { Monad, StatePair } from '../types'
+import type { Monad, StatePair } from '../types.js'
 
 /**
  * State Transformer

@@ -1,0 +1,164 @@
+/**
+ * Type-checks the built package as a caller on the oldest supported TypeScript
+ * would see it (pnpm run check:types-floor, after pnpm run build). Use every
+ * export at least once, so each published declaration is checked.
+ */
+import {
+  AsyncIO,
+  Do,
+  Either,
+  Except,
+  IO,
+  State,
+  StateT,
+  type AsyncEffect,
+  type Effect,
+  type Monad,
+  type StatePair,
+  type Unit,
+} from '@b-jones-rfd/func-help'
+
+// Types
+export const unit: Unit = undefined
+export const effect: Effect<number> = () => 1
+export const asyncEffect: AsyncEffect<number> = () => Promise.resolve(1)
+export const pair: StatePair<number, string> = ['value', 0]
+export const ofIO: <T>(value: T) => Monad<T> = IO.of
+export const ofEither: <T>(value: T) => Monad<T> = Either.of
+
+// AsyncIO
+export const asyncIO: AsyncIO<number> = AsyncIO.of(1)
+export const asyncIOFrom: AsyncIO<number> = AsyncIO.from(asyncEffect)
+export const asyncIOChain: AsyncIO<string> = asyncIO
+  .map((n: number): number => n + 1)
+  .flatMap((n: number): AsyncIO<string> => AsyncIO.of(String(n)))
+  .tap((s: string): void => {
+    void s
+  })
+export const asyncIORun: () => Promise<string> = () => asyncIOChain.run()
+
+// Either
+export const either: Either<string, number> = Either.right(1)
+export const eitherLeft: Either<string, number> = Either.left('error')
+export const eitherOf: Either<never, number> = Either.of(1)
+export const eitherNullable: Either<string, number> = Either.fromNullable(
+  null as number | null,
+  (): string => 'missing'
+)
+export const eitherTry: Either<Error, number> = Either.tryCatch(
+  effect,
+  (e: unknown): Error => new Error(String(e))
+)
+export const eitherChain: Either<string, string> = either
+  .map((n: number): number => n * 2)
+  .flatMap((n: number): Either<string, string> => Either.right(String(n)))
+export const eitherIsLeft: boolean = either.isLeft()
+export const eitherIsRight: boolean = either.isRight()
+export const eitherFold: string = either.fold(
+  (l: string): string => l,
+  (r: number): string => String(r)
+)
+export const eitherOrElse: number = eitherLeft.getOrElse(
+  (l: string): number => l.length
+)
+export const eitherSwap: Either<number, string> = either.swap()
+export const eitherMatch: string | number = either.match({
+  left: (l: string): string => l,
+  right: (r: number): number => r,
+})
+
+// Except
+export const except: Except<number> = Except.ok(1)
+export const exceptFailed: Except<number> = Except.failed(new Error('failed'))
+export const exceptOf: Except<number> = Except.of(1)
+export const exceptNullable: Except<number> = Except.fromNullable(
+  undefined as number | undefined,
+  (): Error => new Error('missing')
+)
+export const exceptTry: Except<number> = Except.tryCatch(
+  effect,
+  (e: unknown): Error => new Error(String(e))
+)
+export const exceptChain: Except<string> = except
+  .map((n: number): number => n + 1)
+  .flatMap((n: number): Except<string> => Except.ok(String(n)))
+export const exceptIsError: boolean = except.isError()
+export const exceptIsOk: boolean = except.isOk()
+export const exceptFold: string = except.fold(
+  (e: Error): string => e.message,
+  (a: number): string => String(a)
+)
+export const exceptOrElse: number = exceptFailed.getOrElse((): number => 0)
+
+// IO
+export const io: IO<number> = IO.of(1)
+export const ioFrom: IO<number> = IO.from(effect)
+export const ioPromise: IO<Promise<number>> = IO.fromPromise(asyncEffect)
+export const ioChain: IO<string> = io
+  .map((n: number): number => n + 1)
+  .flatMap((n: number): IO<string> => IO.of(String(n)))
+  .tap((s: string): void => {
+    void s
+  })
+export const ioRun: () => string = () => ioChain.run()
+
+// State
+export const state: State<number, string> = State.of<number, string>('a')
+export const stateReturn: State<number, string> = State.return<number, string>(
+  'a'
+)
+export const stateGet: State<number, number> = State.get<number>()
+export const statePut: State<number, void> = State.put<number>(1)
+export const stateModify: State<number, void> = State.modify<number>(
+  (n: number): number => n + 1
+)
+export const stateGets: State<number, string> = State.gets<number, string>(
+  (n: number): string => String(n)
+)
+export const stateChain: State<number, number> = stateModify
+  .flatMap((): State<number, number> => stateGet)
+  .map((n: number): number => n * 2)
+export const stateRun: StatePair<number, number> = stateChain.run(0)
+export const stateEval: number = stateChain.eval(0)
+export const stateExec: number = stateChain.exec(0)
+export const stateFn: (state: number) => StatePair<number, number> =
+  stateChain.toFunction()
+
+// StateT
+export const stateT: StateT<number, string> = StateT.of<number, string>(
+  'a',
+  ofEither
+)
+export const stateTLift: StateT<number, number> = StateT.lift<number, number>(
+  Either.of(1),
+  ofEither
+)
+export const stateTGet: StateT<number, number> = StateT.get<number>(ofEither)
+export const stateTPut: StateT<number, void> = StateT.put<number>(1, ofEither)
+export const stateTModify: StateT<number, void> = StateT.modify<number>(
+  (n: number): number => n + 1,
+  ofEither
+)
+export const stateTGets: StateT<number, string> = StateT.gets<number, string>(
+  (n: number): string => String(n),
+  ofEither
+)
+export const stateTChain: StateT<number, number> = stateTModify
+  .flatMap((): StateT<number, number> => stateTGet)
+  .map((n: number): number => n * 2)
+export const stateTRun: Monad<StatePair<number, number>> = stateTChain.run(0)
+export const stateTEval: Monad<number> = stateTChain.eval(0)
+export const stateTExec: Monad<number> = stateTChain.exec(0)
+
+// Do
+export const doRun: Monad<number> = Do.run(ofIO, function* () {
+  const a: number = yield IO.of(1)
+  const b: number = yield IO.of(2)
+  return a + b
+})
+export const doIO: <A>(gen: () => Generator<Monad<any>, A, any>) => Monad<A> =
+  Do.with(ofIO)
+export const doWith: Monad<string> = doIO(function* () {
+  const s: string = yield IO.of('a')
+  return s
+})
