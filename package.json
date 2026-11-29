@@ -1,6 +1,6 @@
 {
   "name": "@b-jones-rfd/func-help",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Common project utilities and helpers",
   "private": false,
   "type": "module",
