@@ -5,6 +5,8 @@ import type { Monad, StatePair } from '../types.js'
  *
  * Implementation of the State monad
  *
+ * A throw in a caller-supplied function is thrown from `run()`, `eval()` or `exec()`, not from the call that built the State.
+ *
  * @example
  * type CounterState = number;
  * const increment = State.modify<CounterState>((n) => n + 1);
@@ -31,8 +33,9 @@ export class State<S, A> implements Monad<A> {
     return new State((s) => [value, s])
   }
 
+  /** Pure: lift a value into State, leaving the state unchanged. */
   static of<S, A>(value: A): State<S, A> {
-    return this.return(value)
+    return State.return(value)
   }
 
   /* -----------------------------------------------------------------------
@@ -41,6 +44,7 @@ export class State<S, A> implements Monad<A> {
 
   /**
    * Map the value.
+   * If `f` throws, the error is thrown from `run()`, `eval()` or `exec()`.
    * @typeParam B New value type
    */
   map<B>(f: (a: A) => B): State<S, B> {
@@ -52,6 +56,7 @@ export class State<S, A> implements Monad<A> {
 
   /**
    * Monad bind / flatMap / chain.
+   * If `f` throws, the error is thrown from `run()`, `eval()` or `exec()`.
    * @typeParam B New value type
    */
   flatMap<B>(f: (a: A) => State<S, B>): State<S, B> {
@@ -61,6 +66,10 @@ export class State<S, A> implements Monad<A> {
     })
   }
 
+  /**
+   * Alias of {@link flatMap}. If `f` throws, the error is thrown from `run()`,
+   * `eval()` or `exec()`.
+   */
   bind = this.flatMap
 
   /* -----------------------------------------------------------------------
@@ -101,12 +110,18 @@ export class State<S, A> implements Monad<A> {
     return new State(() => [undefined, newState])
   }
 
-  /** Apply a transformation to the state. */
+  /**
+   * Apply a transformation to the state.
+   * If `f` throws, the error is thrown from `run()`, `eval()` or `exec()`.
+   */
   static modify<S>(f: (s: S) => S): State<S, void> {
     return new State((s) => [undefined, f(s)])
   }
 
-  /** Project a value from the state without modifying it. */
+  /**
+   * Project a value from the state without modifying it.
+   * If `f` throws, the error is thrown from `run()`, `eval()` or `exec()`.
+   */
   static gets<S, A>(f: (s: S) => A): State<S, A> {
     return new State((s) => [f(s), s])
   }

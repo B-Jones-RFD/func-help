@@ -88,6 +88,10 @@ export const exceptFold: string = except.fold(
   (e: Error): string => e.message,
   (a: number): string => String(a)
 )
+export const exceptMatch: string = except.match({
+  failed: (e: Error): string => e.message,
+  ok: (a: number): string => String(a),
+})
 export const exceptOrElse: number = exceptFailed.getOrElse((): number => 0)
 
 // IO

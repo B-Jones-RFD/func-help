@@ -10,6 +10,8 @@ import type { Monad } from '../types.js'
  *
  * Only a success is considered for `map`/`flatMap` sequencing; errors short‑circuits the chain.
  *
+ * A throw in a caller-supplied function propagates synchronously from the call that ran it and is not captured as a failure; only `tryCatch` captures throws, and only from `effect`.
+ *
  * @typeParam A success value type
  *
  * @example
@@ -31,7 +33,10 @@ import type { Monad } from '../types.js'
  * // result === 'Reciprocal is 0.1'
  */
 export class Except<A> implements Monad<A> {
-  private constructor(private readonly value: Error | A) {}
+  private constructor(
+    private readonly tag: 'ok' | 'failed',
+    private readonly value: Error | A
+  ) {}
 
   /* -----------------------------------------------------------------------
    * Static constructors
@@ -39,12 +44,12 @@ export class Except<A> implements Monad<A> {
 
   /** Construct failed */
   static failed<A = never>(error: Error): Except<A> {
-    return new Except<A>(error)
+    return new Except<A>('failed', error)
   }
 
   /** Construct ok */
   static ok<A>(value: A): Except<A> {
-    return new Except<A>(value)
+    return new Except<A>('ok', value)
   }
 
   /** Pure */
@@ -55,6 +60,7 @@ export class Except<A> implements Monad<A> {
   /**
    * Convert a nullable/undefinable value into an Except, using the provided
    * `onNull` thunk to create a Left value when the input is null or undefined.
+   * If `onNull` throws, the error propagates from this call.
    */
   static fromNullable<A>(
     value: A | null | undefined,
@@ -63,7 +69,13 @@ export class Except<A> implements Monad<A> {
     return value == null ? Except.failed(onNull()) : Except.ok(value as A)
   }
 
-  /** Attempt to run a effect; capture thrown errors as Except<A>. */
+  /**
+   * Attempt to run a effect; capture thrown errors as Except<A>.
+   * Without `onError`, a thrown value that is not an Error is wrapped in one,
+   * with the original kept as its `cause`.
+   * Only a throw from `effect` is captured; if `onError` throws, the error
+   * propagates from this call.
+   */
   static tryCatch<A>(
     effect: () => A,
     onError?: (e: unknown) => Error
@@ -71,7 +83,15 @@ export class Except<A> implements Monad<A> {
     try {
       return Except.ok(effect())
     } catch (e) {
-      return Except.failed(onError ? onError(e) : (e as Error))
+      // A thrown value need not be an Error; wrap it so the failure branch
+      // always holds one, and keep the original as the cause.
+      return Except.failed(
+        onError
+          ? onError(e)
+          : e instanceof Error
+            ? e
+            : new Error(String(e), { cause: e })
+      )
     }
   }
 
@@ -79,12 +99,12 @@ export class Except<A> implements Monad<A> {
    * Inspectors
    * -------------------------------------------------------------------- */
 
-  isError() {
-    return this.value instanceof Error
+  isError(): boolean {
+    return this.tag === 'failed'
   }
 
-  isOk() {
-    return !(this.value instanceof Error)
+  isOk(): boolean {
+    return this.tag === 'ok'
   }
 
   /* -----------------------------------------------------------------------
@@ -93,24 +113,32 @@ export class Except<A> implements Monad<A> {
 
   /**
    * Map the success value.
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * failure (use `tryCatch` for that).
    * @typeParam B New success type
    */
   map<B>(f: (a: A) => B): Except<B> {
-    return this.value instanceof Error
+    return this.tag === 'failed'
       ? (this as unknown as Except<B>)
-      : Except.ok(f(this.value))
+      : Except.ok(f(this.value as A))
   }
 
   /**
    * Monad bind / flatMap / chain.
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * failure (use `tryCatch` for that).
    * @typeParam B New success type
    */
   flatMap<B>(f: (a: A) => Except<B>): Except<B> {
-    return this.value instanceof Error
+    return this.tag === 'failed'
       ? (this as unknown as Except<B>)
-      : f(this.value)
+      : f(this.value as A)
   }
 
+  /**
+   * Alias of {@link flatMap}. If `f` throws, the error propagates from this
+   * call; it is not captured as a failure.
+   */
   bind = this.flatMap
 
   /* -----------------------------------------------------------------------
@@ -119,22 +147,34 @@ export class Except<A> implements Monad<A> {
 
   /**
    * Fold the Except into a single value.
+   * If `onError` or `onSuccess` throws, the error propagates from this call.
    * @param onError function to execute when Error
    * @param onSuccess function to execute when value
    */
   fold<B>(onError: (e: Error) => B, onSuccess: (a: A) => B): B {
-    return this.value instanceof Error
-      ? onError(this.value)
-      : onSuccess(this.value)
+    return this.tag === 'failed'
+      ? onError(this.value as Error)
+      : onSuccess(this.value as A)
   }
 
-  match = this.fold
+  /**
+   * Pattern-match on the result, calling `failed` with the error or `ok` with the value.
+   * If a handler throws, the error propagates from this call.
+   */
+  match<B>(handlers: { failed: (e: Error) => B; ok: (a: A) => B }): B {
+    return this.tag === 'failed'
+      ? handlers.failed(this.value as Error)
+      : handlers.ok(this.value as A)
+  }
 
   /**
    * Extract the Right value or provide a default derived from the Left.
+   * If `fallback` throws, the error propagates from this call.
    * @param fallback function to execute when left type
    */
   getOrElse(fallback: (e: Error) => A): A {
-    return this.value instanceof Error ? fallback(this.value) : this.value
+    return this.tag === 'failed'
+      ? fallback(this.value as Error)
+      : (this.value as A)
   }
 }

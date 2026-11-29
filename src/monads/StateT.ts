@@ -7,6 +7,8 @@ import type { Monad, StatePair } from '../types.js'
  * *arbitrary* underlying monad (IO, Either, Promise …) without
  * executing the stateful logic until the final `run` call.
  *
+ * A throw in a caller-supplied function surfaces when the StateT is run (`run()`, `eval()` or `exec()`), the way the wrapped monad surfaces a throw from its own `map`/`flatMap`: at once for Either or Except, or when the returned IO is run.
+ *
  * @example
  * import { Either } from './Either'
  *
@@ -78,6 +80,7 @@ export class StateT<S, A> {
 
   /**
    * Map the value.
+   * If `f` throws, the error surfaces when the StateT is run, as the wrapped monad's `map` surfaces it.
    * @typeParam B New value type
    */
   map<B>(f: (a: A) => B): StateT<S, B> {
@@ -89,6 +92,7 @@ export class StateT<S, A> {
 
   /**
    * Monad bind / flatMap / chain.
+   * If `f` throws, the error surfaces when the StateT is run, as the wrapped monad's `flatMap` surfaces it.
    * @typeParam B New value type
    */
   flatMap<B>(f: (a: A) => StateT<S, B>): StateT<S, B> {
@@ -98,6 +102,10 @@ export class StateT<S, A> {
     )
   }
 
+  /**
+   * Alias of {@link flatMap}. If `f` throws, the error surfaces when the
+   * StateT is run, as the wrapped monad's `flatMap` surfaces it.
+   */
   bind = this.flatMap
 
   /** Retrieve the current state without modifying it. */
@@ -110,7 +118,10 @@ export class StateT<S, A> {
     return new StateT(() => Mof([undefined, newState]), Mof)
   }
 
-  /** Apply a transformation to the state. */
+  /**
+   * Apply a transformation to the state.
+   * `f` runs when the StateT is run; if it throws, the error surfaces then, as the wrapped monad surfaces it.
+   */
   static modify<S>(
     f: (s: S) => S,
     Mof: <T>(value: T) => Monad<T>
@@ -118,7 +129,10 @@ export class StateT<S, A> {
     return new StateT((s) => Mof([undefined, f(s)]), Mof)
   }
 
-  /** Project a value from the state without modifying it. */
+  /**
+   * Project a value from the state without modifying it.
+   * `f` runs when the StateT is run; if it throws, the error surfaces then, as the wrapped monad surfaces it.
+   */
   static gets<S, A>(
     f: (s: S) => A,
     Mof: <T>(value: T) => Monad<T>

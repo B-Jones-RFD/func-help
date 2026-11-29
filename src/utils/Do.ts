@@ -10,6 +10,8 @@ import type { Monad } from '../types.js'
  * similar to Haskell’s "do" blocks.  You yield monadic values inside a
  * generator, and the helper stitches the `flatMap` / `map` calls together.
  *
+ * A throw in the generator surfaces the way the underlying monad surfaces a throw in `flatMap`: from `run()` for IO or State, as a rejection of `run()`'s promise for AsyncIO, and from the `Do` call itself for Either or Except.
+ *
  * @example
  * import { IO } from './IO'
  *
@@ -29,28 +31,32 @@ export class Do {
    * Fully generic runner—pass the underlying monad’s `of` and a generator
    * function; get back a *single* monadic value that represents the whole
    * block.
+   * If `gen` throws, the error surfaces as the underlying monad's `flatMap` surfaces it.
    */
   static run<A>(
     of: <T>(value: T) => Monad<T>,
     gen: () => Generator<Monad<any>, A, any>
-  ) {
-    const iterator = gen()
+  ): Monad<A> {
+    const step = (
+      iterator: Generator<Monad<any>, A, any>,
+      result: IteratorResult<Monad<any>, A>
+    ): Monad<A> =>
+      result.done
+        ? of(result.value)
+        : result.value.flatMap((val) => step(iterator, iterator.next(val)))
 
-    const step = (iter: IteratorResult<Monad<any>, A>): Monad<A> => {
-      if (iter.done) {
-        // Generator returned – lift final value into the monad
-        return of(iter.value)
-      }
-      // There’s a yielded monad; flat‑map, feeding its result back in
-      return iter.value.flatMap((val) => step(iterator.next(val)))
-    }
-
-    return step(iterator.next())
+    // Start the generator inside the monad, so a lazy monad (IO, State) runs
+    // none of the block until it is run, and each run gets its own iterator.
+    return of(undefined).flatMap(() => {
+      const iterator = gen()
+      return step(iterator, iterator.next())
+    })
   }
 
   /**
    * Convenience: partially apply the monad constructor `of`, getting a helper
    * that feels *exactly* like Haskell’s `do`.
+   * A throw in the generator surfaces as in {@link Do.run}.
    */
   static with(of: <T>(value: T) => Monad<T>) {
     return <A>(gen: () => Generator<Monad<any>, A, any>) => Do.run(of, gen)

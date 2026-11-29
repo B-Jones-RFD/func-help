@@ -10,6 +10,8 @@ import type { Monad } from '../types.js'
  *
  * Only the Right branch is considered for `map`/`flatMap` sequencing; the Left branch short‑circuits the chain.
  *
+ * A throw in a caller-supplied function propagates synchronously from the call that ran it and is not captured as a Left; only `tryCatch` captures throws, and only from `effect`.
+ *
  * @typeParam L usually the error type
  * @typeParam R usually the success value typ e
  *
@@ -61,6 +63,7 @@ export class Either<L, R> implements Monad<R> {
   /**
    * Convert a nullable/undefinable value into an Either, using the provided
    * `onNull` thunk to create a Left value when the input is null or undefined.
+   * If `onNull` throws, the error propagates from this call.
    */
   static fromNullable<L, R>(
     value: R | null | undefined,
@@ -69,15 +72,25 @@ export class Either<L, R> implements Monad<R> {
     return value == null ? Either.left(onNull()) : Either.right(value as R)
   }
 
-  /** Attempt to run a effect; capture thrown errors as Left<E>. */
-  static tryCatch<R, E = unknown>(
+  /**
+   * Run `effect`, returning its result as a Right, or what it throws as a Left.
+   * Without `onError` the Left is the thrown value, typed `unknown`.
+   * Only a throw from `effect` is captured; if `onError` throws, the error
+   * propagates from this call.
+   */
+  static tryCatch<R>(effect: () => R): Either<unknown, R>
+  static tryCatch<R, E>(
+    effect: () => R,
+    onError: (e: unknown) => E
+  ): Either<E, R>
+  static tryCatch<R, E>(
     effect: () => R,
     onError?: (e: unknown) => E
-  ): Either<E, R> {
+  ): Either<E | unknown, R> {
     try {
       return Either.right(effect())
     } catch (e) {
-      return Either.left(onError ? onError(e) : (e as E))
+      return Either.left(onError ? onError(e) : e)
     }
   }
 
@@ -99,6 +112,8 @@ export class Either<L, R> implements Monad<R> {
 
   /**
    * Map the right value.
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * Left (use `tryCatch` for that).
    * @typeParam B New right type
    */
   map<B>(f: (r: R) => B): Either<L, B> {
@@ -109,6 +124,8 @@ export class Either<L, R> implements Monad<R> {
 
   /**
    * Monad bind / flatMap / chain.
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * Left (use `tryCatch` for that).
    * @typeParam B New right type
    */
   flatMap<B>(f: (r: R) => Either<L, B>): Either<L, B> {
@@ -117,6 +134,10 @@ export class Either<L, R> implements Monad<R> {
       : (this as unknown as Either<L, B>)
   }
 
+  /**
+   * Alias of {@link flatMap}. If `f` throws, the error propagates from this
+   * call; it is not captured as a Left.
+   */
   bind = this.flatMap
 
   /* -----------------------------------------------------------------------
@@ -125,6 +146,7 @@ export class Either<L, R> implements Monad<R> {
 
   /**
    * Fold the Either into a single value.
+   * If `onLeft` or `onRight` throws, the error propagates from this call.
    * @param onLeft function to execute when left type
    * @param onRight function to execute when right type
    */
@@ -134,6 +156,7 @@ export class Either<L, R> implements Monad<R> {
 
   /**
    * Extract the Right value or provide a default derived from the Left.
+   * If `fallback` throws, the error propagates from this call.
    * @param fallback function to execute when left type
    */
   getOrElse(fallback: (l: L) => R): R {
@@ -147,7 +170,7 @@ export class Either<L, R> implements Monad<R> {
       : Either.right(this.value as L)
   }
 
-  /* Pattern matching */
+  /* Pattern matching. If a handler throws, the error propagates from this call. */
   match<T extends { left: (l: L) => any; right: (r: R) => any }>(
     handlers: T
   ): ReturnType<T['left']> | ReturnType<T['right']> {
