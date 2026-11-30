@@ -170,3 +170,83 @@ describe('Either.do with the failure-side helpers', () => {
     expectTypeOf(result).toEqualTypeOf<Either<Error, string>>()
   })
 })
+
+describe('Either.sequence and Either.traverse', () => {
+  class HostError extends Error {
+    readonly kind = 'host'
+  }
+
+  it('should keep a tuple as a tuple, with or without as const', () => {
+    expectTypeOf(
+      Either.sequence([Either.right(1), Either.right('a')])
+    ).toEqualTypeOf<Either<never, [number, string]>>()
+    expectTypeOf(
+      Either.sequence([Either.right(1), Either.right('a')] as const)
+    ).toEqualTypeOf<Either<never, [number, string]>>()
+  })
+
+  it('should give an array for an array, readonly or not', () => {
+    const items: Either<string, number>[] = []
+    expectTypeOf(Either.sequence(items)).toEqualTypeOf<
+      Either<string, number[]>
+    >()
+    const frozen: readonly Either<string, number>[] = []
+    expectTypeOf(Either.sequence(frozen)).toEqualTypeOf<
+      Either<string, number[]>
+    >()
+  })
+
+  it('should give the union of the Lefts', () => {
+    const port = Either.right<number, string>(1)
+    const ok = Either.right<boolean, HostError>(true)
+    expectTypeOf(Either.sequence([port, ok])).toEqualTypeOf<
+      Either<string | HostError, [number, boolean]>
+    >()
+    const mixed: (Either<string, number> | Either<HostError, string>)[] = []
+    expectTypeOf(Either.sequence(mixed)).toEqualTypeOf<
+      Either<string | HostError, (number | string)[]>
+    >()
+  })
+
+  it('should infer an inline Left on its own, not from the parameter', () => {
+    expectTypeOf(
+      Either.sequence([Either.left('e'), Either.right(1)])
+    ).toEqualTypeOf<Either<string, [never, number]>>()
+  })
+
+  it('should give Either<never, []> for an empty tuple', () => {
+    expectTypeOf(Either.sequence([])).toEqualTypeOf<Either<never, []>>()
+  })
+
+  it('should type traverse as an Either of an array', () => {
+    const result = Either.traverse(['1'], (s, i) => {
+      expectTypeOf(s).toEqualTypeOf<string>()
+      expectTypeOf(i).toEqualTypeOf<number>()
+      return Either.right<number, string>(Number(s))
+    })
+    expectTypeOf(result).toEqualTypeOf<Either<string, number[]>>()
+  })
+
+  it('should reject an array holding something other than an Either', () => {
+    // @ts-expect-error every item must be an Either
+    Either.sequence([Except.ok(1)])
+  })
+})
+
+describe('Either.do with sequence', () => {
+  class HostError extends Error {
+    readonly kind = 'host'
+  }
+
+  it('binds the tuple and takes the union of the Lefts', () => {
+    const parsePort = (s: string): Either<string, number> =>
+      Either.right(Number(s))
+    const checkHost = (h: string): Either<HostError, string> => Either.right(h)
+    const result = Either.do(function* () {
+      const pair = yield* Either.sequence([parsePort('80'), checkHost('h')])
+      expectTypeOf(pair).toEqualTypeOf<[number, string]>()
+      return pair[1]
+    })
+    expectTypeOf(result).toEqualTypeOf<Either<string | HostError, string>>()
+  })
+})

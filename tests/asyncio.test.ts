@@ -397,3 +397,280 @@ describe('AsyncIO.do with fromIO and fromExcept', () => {
     await expect(prog.run()).rejects.toBe(error)
   })
 })
+
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms)
+  })
+
+describe('AsyncIO.traverse', () => {
+  it('resolves to [] for an empty array', async () => {
+    await expect(
+      AsyncIO.traverse([], (n: number) => AsyncIO.of(n)).run()
+    ).resolves.toStrictEqual([])
+  })
+
+  it('runs one item after another, keeping results in input order', async () => {
+    const log: string[] = []
+    const task = (ms: number, i: number) =>
+      AsyncIO.from(async () => {
+        log.push(`start ${i}`)
+        await delay(ms)
+        log.push(`end ${i}`)
+        return ms
+      })
+    await expect(
+      AsyncIO.traverse([30, 10, 20], task).run()
+    ).resolves.toStrictEqual([30, 10, 20])
+    expect(log).toStrictEqual([
+      'start 0',
+      'end 0',
+      'start 1',
+      'end 1',
+      'start 2',
+      'end 2',
+    ])
+  })
+
+  it('stops at the first rejection; later items do not start', async () => {
+    const error = new Error('item 1 failed')
+    const later = vi.fn(() => Promise.resolve(2))
+    const io = AsyncIO.traverse([0, 1, 2], (n) =>
+      n === 1
+        ? AsyncIO.from<number>(() => Promise.reject(error))
+        : AsyncIO.from(n === 2 ? later : () => Promise.resolve(n))
+    )
+    await expect(io.run()).rejects.toBe(error)
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  it('rejects with a throw from f and does not call f again', async () => {
+    const error = new Error('f threw')
+    const f = vi.fn((n: number): AsyncIO<number> => {
+      if (n === 1) throw error
+      return AsyncIO.of(n)
+    })
+    await expect(AsyncIO.traverse([0, 1, 2], f).run()).rejects.toBe(error)
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('calls neither f nor any effect until run, and repeats on each run', async () => {
+    const effect = vi.fn((n: number) => Promise.resolve(n))
+    const f = vi.fn((n: number) => AsyncIO.from(() => effect(n)))
+    const io = AsyncIO.traverse([1, 2], f)
+    expect(f).not.toHaveBeenCalled()
+    expect(effect).not.toHaveBeenCalled()
+    await io.run()
+    await io.run()
+    expect(f).toHaveBeenCalledTimes(4)
+    expect(effect).toHaveBeenCalledTimes(4)
+  })
+
+  it('copies the array when built', async () => {
+    const items = [1, 2]
+    const io = AsyncIO.traverse(items, (n) => AsyncIO.of(n))
+    items.push(3)
+    await expect(io.run()).resolves.toStrictEqual([1, 2])
+  })
+})
+
+describe('AsyncIO.sequence', () => {
+  it('resolves to [] for an empty array', async () => {
+    const items: AsyncIO<number>[] = []
+    await expect(AsyncIO.sequence(items).run()).resolves.toStrictEqual([])
+  })
+
+  it('runs one after another, keeping results in input order', async () => {
+    const log: string[] = []
+    const task = (ms: number, i: number) =>
+      AsyncIO.from(async () => {
+        log.push(`start ${i}`)
+        await delay(ms)
+        log.push(`end ${i}`)
+        return ms
+      })
+    const items: AsyncIO<number>[] = [task(30, 0), task(10, 1)]
+    await expect(AsyncIO.sequence(items).run()).resolves.toStrictEqual([30, 10])
+    expect(log).toStrictEqual(['start 0', 'end 0', 'start 1', 'end 1'])
+  })
+
+  it('stops at the first rejection', async () => {
+    const error = new Error('bad')
+    const later = vi.fn(() => Promise.resolve(2))
+    const items: AsyncIO<number>[] = [
+      AsyncIO.from(() => Promise.reject(error)),
+      AsyncIO.from(later),
+    ]
+    await expect(AsyncIO.sequence(items).run()).rejects.toBe(error)
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  it('collects a tuple of mixed values into a tuple', async () => {
+    await expect(
+      AsyncIO.sequence([AsyncIO.of('localhost'), AsyncIO.of(8080)]).run()
+    ).resolves.toStrictEqual(['localhost', 8080])
+  })
+})
+
+describe('AsyncIO.mapConcurrently', () => {
+  it('resolves to [] for an empty array', async () => {
+    await expect(
+      AsyncIO.mapConcurrently([], (n: number) => AsyncIO.of(n)).run()
+    ).resolves.toStrictEqual([])
+  })
+
+  it('keeps input order when tasks finish out of order', async () => {
+    const io = AsyncIO.mapConcurrently([30, 10, 20], (ms, i) =>
+      AsyncIO.from(async () => {
+        await delay(ms)
+        return i
+      })
+    )
+    await expect(io.run()).resolves.toStrictEqual([0, 1, 2])
+  })
+
+  it('starts every item before any resolves', async () => {
+    const log: string[] = []
+    const io = AsyncIO.mapConcurrently([20, 10], (ms, i) =>
+      AsyncIO.from(async () => {
+        log.push(`start ${i}`)
+        await delay(ms)
+        log.push(`end ${i}`)
+        return i
+      })
+    )
+    await io.run()
+    expect(log).toStrictEqual(['start 0', 'start 1', 'end 1', 'end 0'])
+  })
+
+  it('starts every item before any resolves, when they resolve at once', async () => {
+    const log: string[] = []
+    const io = AsyncIO.mapConcurrently([0, 1, 2], (n) =>
+      AsyncIO.from(() => {
+        log.push(`start ${n}`)
+        return Promise.resolve(n).then((v) => {
+          log.push(`end ${n}`)
+          return v
+        })
+      })
+    )
+    await expect(io.run()).resolves.toStrictEqual([0, 1, 2])
+    expect(log.slice(0, 3)).toStrictEqual(['start 0', 'start 1', 'start 2'])
+  })
+
+  it('rejects with the first rejection in time', async () => {
+    const slow = new Error('item 0, 30 ms')
+    const fast = new Error('item 1, 10 ms')
+    const io = AsyncIO.mapConcurrently([0, 1], (n) =>
+      AsyncIO.from<number>(async () => {
+        await delay(n === 0 ? 30 : 10)
+        throw n === 0 ? slow : fast
+      })
+    )
+    await expect(io.run()).rejects.toBe(fast)
+    await delay(40)
+  })
+
+  it("treats a throw from f as that item's rejection and still starts the rest", async () => {
+    const thrown = new Error('f threw for item 1')
+    const later = new Error('item 0 rejects later')
+    const third = vi.fn(() => Promise.resolve(2))
+    const f = vi.fn((n: number): AsyncIO<number> => {
+      if (n === 1) throw thrown
+      if (n === 2) return AsyncIO.from(third)
+      return AsyncIO.from(async () => {
+        await delay(20)
+        throw later
+      })
+    })
+    await expect(AsyncIO.mapConcurrently([0, 1, 2], f).run()).rejects.toBe(
+      thrown
+    )
+    expect(f).toHaveBeenCalledTimes(3)
+    expect(third).toHaveBeenCalledTimes(1)
+    await delay(30)
+  })
+
+  it('calls neither f nor any effect until run, and repeats on each run', async () => {
+    const effect = vi.fn((n: number) => Promise.resolve(n))
+    const f = vi.fn((n: number) => AsyncIO.from(() => effect(n)))
+    const io = AsyncIO.mapConcurrently([1, 2], f)
+    expect(f).not.toHaveBeenCalled()
+    expect(effect).not.toHaveBeenCalled()
+    await io.run()
+    await io.run()
+    expect(f).toHaveBeenCalledTimes(4)
+    expect(effect).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('AsyncIO.concurrently', () => {
+  it('resolves to [] for an empty array', async () => {
+    const items: AsyncIO<number>[] = []
+    await expect(AsyncIO.concurrently(items).run()).resolves.toStrictEqual([])
+  })
+
+  it('starts every item at once and keeps input order', async () => {
+    const log: string[] = []
+    const task = (ms: number, i: number) =>
+      AsyncIO.from(async () => {
+        log.push(`start ${i}`)
+        await delay(ms)
+        log.push(`end ${i}`)
+        return ms
+      })
+    const items: AsyncIO<number>[] = [task(20, 0), task(10, 1)]
+    await expect(AsyncIO.concurrently(items).run()).resolves.toStrictEqual([
+      20, 10,
+    ])
+    expect(log).toStrictEqual(['start 0', 'start 1', 'end 1', 'end 0'])
+  })
+
+  it('collects a tuple of mixed values into a tuple', async () => {
+    await expect(
+      AsyncIO.concurrently([AsyncIO.of('localhost'), AsyncIO.of(8080)]).run()
+    ).resolves.toStrictEqual(['localhost', 8080])
+  })
+})
+
+describe('AsyncIO many-values laws', () => {
+  const settleList = (io: AsyncIO<number[]>) =>
+    io.run().then(
+      (v) => ['ok', v] as const,
+      (e: unknown) => ['err', String(e)] as const
+    )
+  const arbF = fc.func<[number, number], AsyncIO<number>>(arbAsyncIO)
+
+  it('traverse(xs, f) is sequence(xs.map(f))', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(fc.integer()), arbF, async (xs, f) => {
+        expect(await settleList(AsyncIO.traverse(xs, f))).toStrictEqual(
+          await settleList(AsyncIO.sequence(xs.map((x, i) => f(x, i))))
+        )
+      })
+    )
+  })
+
+  it('mapConcurrently(xs, f) is concurrently(xs.map(f))', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(fc.integer()), arbF, async (xs, f) => {
+        expect(await settleList(AsyncIO.mapConcurrently(xs, f))).toStrictEqual(
+          await settleList(AsyncIO.concurrently(xs.map((x, i) => f(x, i))))
+        )
+      })
+    )
+  })
+})
+
+describe('AsyncIO.do with concurrently', () => {
+  it('binds the tuple of results', async () => {
+    const prog = AsyncIO.do(function* () {
+      const [n, s] = yield* AsyncIO.concurrently([
+        AsyncIO.of(1),
+        AsyncIO.of('a'),
+      ])
+      return `${s}${n}`
+    })
+    await expect(prog.run()).resolves.toBe('a1')
+  })
+})

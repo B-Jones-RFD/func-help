@@ -79,3 +79,71 @@ describe('AsyncIO.do with fromIO and fromExcept', () => {
     expectTypeOf(prog).toEqualTypeOf<AsyncIO<string>>()
   })
 })
+
+describe('AsyncIO.sequence and AsyncIO.traverse', () => {
+  it('should keep a tuple as a tuple, with or without as const', () => {
+    expectTypeOf(
+      AsyncIO.sequence([AsyncIO.of(1), AsyncIO.of('a')])
+    ).toEqualTypeOf<AsyncIO<[number, string]>>()
+    expectTypeOf(
+      AsyncIO.sequence([AsyncIO.of(1), AsyncIO.of('a')] as const)
+    ).toEqualTypeOf<AsyncIO<[number, string]>>()
+  })
+
+  it('should give an array for an array, readonly or not', () => {
+    const items: AsyncIO<number>[] = []
+    expectTypeOf(AsyncIO.sequence(items)).toEqualTypeOf<AsyncIO<number[]>>()
+    const frozen: readonly AsyncIO<number>[] = []
+    expectTypeOf(AsyncIO.sequence(frozen)).toEqualTypeOf<AsyncIO<number[]>>()
+  })
+
+  it('should type traverse as an AsyncIO of an array', () => {
+    const io = AsyncIO.traverse(['1'], (s, i) => {
+      expectTypeOf(s).toEqualTypeOf<string>()
+      expectTypeOf(i).toEqualTypeOf<number>()
+      return AsyncIO.of(Number(s))
+    })
+    expectTypeOf(io).toEqualTypeOf<AsyncIO<number[]>>()
+  })
+
+  it('should reject an array holding something other than an AsyncIO', () => {
+    // @ts-expect-error every item must be an AsyncIO
+    AsyncIO.sequence([IO.of(1)])
+  })
+})
+
+describe('AsyncIO.concurrently and AsyncIO.mapConcurrently', () => {
+  it('should keep a tuple as a tuple, with or without as const', () => {
+    expectTypeOf(
+      AsyncIO.concurrently([AsyncIO.of(1), AsyncIO.of('a')])
+    ).toEqualTypeOf<AsyncIO<[number, string]>>()
+    expectTypeOf(
+      AsyncIO.concurrently([AsyncIO.of(1), AsyncIO.of('a')] as const)
+    ).toEqualTypeOf<AsyncIO<[number, string]>>()
+  })
+
+  it('should give an array for an array', () => {
+    const items: AsyncIO<number>[] = []
+    expectTypeOf(AsyncIO.concurrently(items)).toEqualTypeOf<AsyncIO<number[]>>()
+  })
+
+  it('should type mapConcurrently as an AsyncIO of an array', () => {
+    const io = AsyncIO.mapConcurrently(['1'], (s, i) => {
+      expectTypeOf(s).toEqualTypeOf<string>()
+      expectTypeOf(i).toEqualTypeOf<number>()
+      return AsyncIO.of(Number(s))
+    })
+    expectTypeOf(io).toEqualTypeOf<AsyncIO<number[]>>()
+  })
+})
+
+describe('AsyncIO.do with concurrently', () => {
+  it('binds the tuple of results', () => {
+    const prog = AsyncIO.do(function* () {
+      const pair = yield* AsyncIO.concurrently([AsyncIO.of(1), AsyncIO.of('a')])
+      expectTypeOf(pair).toEqualTypeOf<[number, string]>()
+      return pair[0]
+    })
+    expectTypeOf(prog).toEqualTypeOf<AsyncIO<number>>()
+  })
+})

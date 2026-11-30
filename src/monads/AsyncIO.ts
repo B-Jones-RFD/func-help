@@ -10,6 +10,7 @@ import { Do } from '../utils/Do.js'
 import { toError } from '../utils/toError.js'
 import { Except } from './Except.js'
 import type { IO } from './IO.js'
+import type { ValueOf } from '../utils/typeOf.js'
 
 /**
  * A lazy, composable description of an async side effect that runs only when
@@ -268,6 +269,177 @@ export class AsyncIO<A> implements Monad<A> {
         (e: unknown) => Except.failed<A>(toError(e))
       )
     )
+  }
+
+  /* -----------------------------------------------------------------------
+   * Many values
+   * -------------------------------------------------------------------- */
+
+  /**
+   * An `AsyncIO` that applies `f` to each item and runs the `AsyncIO` it
+   * returns, one after another, and resolves to the results as one array. An
+   * empty array gives `[]`.
+   *
+   * Each item starts only after the one before resolves; use
+   * `mapConcurrently` to run them at the same time. Nothing runs, and `f` is
+   * not called, until `run()`; every `run()` runs every item again. The array
+   * is copied when the `AsyncIO` is built. The first rejection, or a throw
+   * from `f`, rejects the promise `run()` returns, and the items after it
+   * don't start.
+   *
+   * This is Haskell's `traverse` (also `mapM`). Like `Array#map`, `f` also
+   * gets the item's index.
+   *
+   * @typeParam T - The item type.
+   * @typeParam A - The value type of the `AsyncIO` `f` returns.
+   * @param items - The items, in order.
+   * @param f - Turns one item into an `AsyncIO`, given the item and its index.
+   * @returns An `AsyncIO` that resolves to every result in input order.
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const load = (id: number): AsyncIO<string> =>
+   *   AsyncIO.from(() => Promise.resolve(`user ${id}`))
+   *
+   * const users: string[] = await AsyncIO.traverse([1, 2], load).run()
+   * // ['user 1', 'user 2'], loaded one after another
+   */
+  static traverse<T, A>(
+    items: readonly T[],
+    f: (item: T, index: number) => AsyncIO<A>
+  ): AsyncIO<A[]> {
+    const copy = Array.from(items)
+    return new AsyncIO(async () => {
+      const values: A[] = []
+      for (let i = 0; i < copy.length; i++) {
+        values.push(await f(copy[i] as T, i).run())
+      }
+      return values
+    })
+  }
+
+  /**
+   * Turn an array of `AsyncIO`s into one `AsyncIO` that runs them one after
+   * another and resolves to their results as an array. An empty array gives
+   * `[]`.
+   *
+   * Each item starts only after the one before resolves; use `concurrently`
+   * to run them at the same time. Nothing runs until `run()`, and every
+   * `run()` runs every item again. The array is copied when the `AsyncIO` is
+   * built. The first rejection rejects the promise `run()` returns, and the
+   * items after it don't start.
+   *
+   * This is Haskell's `sequence` (Data.Traversable). A tuple gives a tuple:
+   * `[AsyncIO<number>, AsyncIO<string>]` gives `AsyncIO<[number, string]>`,
+   * with no `as const`. An array gives an array.
+   *
+   * @typeParam T - The array or tuple of `AsyncIO`s.
+   * @param items - The `AsyncIO`s, in order.
+   * @returns An `AsyncIO` that resolves to the results in input order (a
+   *   tuple for a tuple).
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const [host, port] = await AsyncIO.sequence([
+   *   AsyncIO.of('localhost'),
+   *   AsyncIO.from(() => Promise.resolve(8080)),
+   * ]).run()
+   * // host: string, port: number
+   */
+  static sequence<const T extends readonly AsyncIO<any>[]>(
+    items: T
+  ): AsyncIO<{ -readonly [K in keyof T]: ValueOf<T[K]> }> {
+    return AsyncIO.traverse(items, (m) => m) as unknown as AsyncIO<{
+      -readonly [K in keyof T]: ValueOf<T[K]>
+    }>
+  }
+
+  /**
+   * An `AsyncIO` that applies `f` to every item and runs all the `AsyncIO`s
+   * it returns at the same time, resolving to the results as one array in
+   * input order (not the order they finish). An empty array gives `[]`.
+   *
+   * Every item starts at once; there is no limit on how many run together.
+   * The first rejection in time rejects the promise `run()` returns, as with
+   * `Promise.all`. The other items keep running, because `AsyncIO` has no
+   * cancellation, and their rejections are observed, so none goes unhandled.
+   * A synchronous throw from `f` counts as that item's rejection, and `f` is
+   * still called for every item. Nothing runs, and `f` is not called, until
+   * `run()`; every `run()` runs every item again. The array is copied when
+   * the `AsyncIO` is built.
+   *
+   * This is `mapConcurrently` from Haskell's `async` package. Use `traverse`
+   * to run the items one after another.
+   *
+   * @typeParam T - The item type.
+   * @typeParam A - The value type of the `AsyncIO` `f` returns.
+   * @param items - The items.
+   * @param f - Turns one item into an `AsyncIO`, given the item and its index.
+   * @returns An `AsyncIO` that resolves to every result in input order.
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const load = (id: number): AsyncIO<string> =>
+   *   AsyncIO.from(() => Promise.resolve(`user ${id}`))
+   *
+   * const users: string[] = await AsyncIO.mapConcurrently([1, 2], load).run()
+   * // ['user 1', 'user 2'], loaded at the same time
+   */
+  static mapConcurrently<T, A>(
+    items: readonly T[],
+    f: (item: T, index: number) => AsyncIO<A>
+  ): AsyncIO<A[]> {
+    const copy = Array.from(items)
+    return new AsyncIO(() =>
+      Promise.all(
+        copy.map((item, i) => {
+          // A throw from f becomes this item's rejection, so every item still
+          // starts and Promise.all observes every rejection.
+          try {
+            return f(item, i).run()
+          } catch (e) {
+            return Promise.reject(e)
+          }
+        })
+      )
+    )
+  }
+
+  /**
+   * Run every `AsyncIO` in an array at the same time, resolving to their
+   * results as an array in input order. An empty array gives `[]`.
+   *
+   * A typed `Promise.all`: every item starts at once, the first rejection in
+   * time rejects the promise `run()` returns, and the others keep running
+   * (no cancellation) with their rejections observed. Nothing runs until
+   * `run()`, and every `run()` runs every item again. The array is copied
+   * when the `AsyncIO` is built.
+   *
+   * This is `concurrently` from Haskell's `async` package, with one departure:
+   * Haskell's takes two actions and returns a pair, and this one takes any
+   * number. A tuple gives a tuple: `[AsyncIO<number>, AsyncIO<string>]` gives
+   * `AsyncIO<[number, string]>`, with no `as const`. An array gives an array.
+   * Use `sequence` to run them one after another.
+   *
+   * @typeParam T - The array or tuple of `AsyncIO`s.
+   * @param items - The `AsyncIO`s.
+   * @returns An `AsyncIO` that resolves to the results in input order (a
+   *   tuple for a tuple).
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const [user, settings] = await AsyncIO.concurrently([
+   *   AsyncIO.from(() => Promise.resolve({ name: 'Ada' })),
+   *   AsyncIO.from(() => Promise.resolve({ theme: 'dark' })),
+   * ]).run()
+   * // user.name and settings.theme are typed
+   */
+  static concurrently<const T extends readonly AsyncIO<any>[]>(
+    items: T
+  ): AsyncIO<{ -readonly [K in keyof T]: ValueOf<T[K]> }> {
+    return AsyncIO.mapConcurrently(items, (m) => m) as unknown as AsyncIO<{
+      -readonly [K in keyof T]: ValueOf<T[K]>
+    }>
   }
 
   /* -----------------------------------------------------------------------

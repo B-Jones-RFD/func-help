@@ -96,3 +96,35 @@ describe('IO.do with attempt', () => {
     expectTypeOf(prog).toEqualTypeOf<IO<Except<number>>>()
   })
 })
+
+describe('IO.sequence and IO.traverse', () => {
+  it('should keep a tuple as a tuple, with or without as const', () => {
+    expectTypeOf(IO.sequence([IO.of(1), IO.of('a')])).toEqualTypeOf<
+      IO<[number, string]>
+    >()
+    expectTypeOf(IO.sequence([IO.of(1), IO.of('a')] as const)).toEqualTypeOf<
+      IO<[number, string]>
+    >()
+  })
+
+  it('should give an array for an array, readonly or not', () => {
+    const items: IO<number>[] = []
+    expectTypeOf(IO.sequence(items)).toEqualTypeOf<IO<number[]>>()
+    const frozen: readonly IO<number>[] = []
+    expectTypeOf(IO.sequence(frozen)).toEqualTypeOf<IO<number[]>>()
+  })
+
+  it('should type traverse as an IO of an array', () => {
+    const io = IO.traverse(['1'], (s, i) => {
+      expectTypeOf(s).toEqualTypeOf<string>()
+      expectTypeOf(i).toEqualTypeOf<number>()
+      return IO.of(Number(s))
+    })
+    expectTypeOf(io).toEqualTypeOf<IO<number[]>>()
+  })
+
+  it('should reject an array holding something other than an IO', () => {
+    // @ts-expect-error every item must be an IO
+    IO.sequence([AsyncIO.of(1)])
+  })
+})

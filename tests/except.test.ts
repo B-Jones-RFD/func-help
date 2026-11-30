@@ -578,3 +578,123 @@ describe('Except failure-side laws', () => {
     )
   })
 })
+
+describe('Except.traverse', () => {
+  type ListView = readonly ['failed', string] | readonly ['ok', number[]]
+  const viewList = (e: Except<number[]>) =>
+    e.fold<ListView>(
+      (err) => ['failed', err.message],
+      (a) => ['ok', a]
+    )
+  const parse = (s: string): Except<number> =>
+    /^\d+$/.test(s)
+      ? Except.ok(Number(s))
+      : Except.failed(new Error(`bad '${s}'`))
+
+  it('gives ok [] for an empty array', () => {
+    expect(viewList(Except.traverse([], parse))).toStrictEqual(['ok', []])
+  })
+
+  it('collects the values in input order, passing each index', () => {
+    const f = vi.fn(parse)
+    expect(viewList(Except.traverse(['3', '1', '2'], f))).toStrictEqual([
+      'ok',
+      [3, 1, 2],
+    ])
+    expect(f.mock.calls).toStrictEqual([
+      ['3', 0],
+      ['1', 1],
+      ['2', 2],
+    ])
+  })
+
+  it('stops at the first failure; f is not called for later items', () => {
+    const f = vi.fn(parse)
+    expect(viewList(Except.traverse(['1', 'x', '3', 'y'], f))).toStrictEqual([
+      'failed',
+      "bad 'x'",
+    ])
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns the failure holding the same Error', () => {
+    const error = new Error('bad')
+    const result = Except.traverse([1, 2], (n) =>
+      n === 2 ? Except.failed<number>(error) : Except.ok(n)
+    )
+    expect(
+      result.fold(
+        (e) => e,
+        () => undefined
+      )
+    ).toBe(error)
+  })
+
+  it('lets a throw from f propagate from the call', () => {
+    const boom = new Error('boom')
+    expect(() =>
+      Except.traverse(['1'], (): Except<number> => {
+        throw boom
+      })
+    ).toThrow(boom)
+  })
+})
+
+describe('Except.sequence', () => {
+  type ListView = readonly ['failed', string] | readonly ['ok', number[]]
+  const viewList = (e: Except<number[]>) =>
+    e.fold<ListView>(
+      (err) => ['failed', err.message],
+      (a) => ['ok', a]
+    )
+
+  it('gives ok [] for an empty array', () => {
+    const items: Except<number>[] = []
+    expect(viewList(Except.sequence(items))).toStrictEqual(['ok', []])
+  })
+
+  it('collects the values in input order', () => {
+    const items: Except<number>[] = [Except.ok(3), Except.ok(1), Except.ok(2)]
+    expect(viewList(Except.sequence(items))).toStrictEqual(['ok', [3, 1, 2]])
+  })
+
+  it('gives the first failure', () => {
+    const items: Except<number>[] = [
+      Except.ok(1),
+      Except.failed(new Error('first')),
+      Except.failed(new Error('second')),
+    ]
+    expect(viewList(Except.sequence(items))).toStrictEqual(['failed', 'first'])
+  })
+
+  it('collects a tuple of mixed values into a tuple', () => {
+    expect(
+      Except.sequence([Except.ok('localhost'), Except.ok(8080)]).fold<
+        readonly unknown[]
+      >(
+        (e) => ['failed', e.message],
+        (a) => a
+      )
+    ).toStrictEqual(['localhost', 8080])
+  })
+})
+
+describe('Except many-values laws', () => {
+  type ListView = readonly ['failed', string] | readonly ['ok', number[]]
+  const viewList = (e: Except<number[]>) =>
+    e.fold<ListView>(
+      (err) => ['failed', err.message],
+      (a) => ['ok', a]
+    )
+  const arbF = fc.func<[number, number], Except<number>>(arbExcept)
+
+  it('traverse(xs, f) is sequence(xs.map(f))', () => {
+    fc.assert(
+      fc.property(fc.array(fc.integer()), arbF, (xs, f) => {
+        expect(viewList(Except.traverse(xs, f))).toStrictEqual(
+          viewList(Except.sequence(xs.map((x, i) => f(x, i))))
+        )
+      })
+    )
+  })
+})

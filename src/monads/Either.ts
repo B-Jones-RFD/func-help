@@ -7,6 +7,7 @@
 
 import type { Monad } from '../types.js'
 import { Do } from '../utils/Do.js'
+import type { Eithers, LeftOf, RightOf } from '../utils/typeOf.js'
 
 /**
  * A value that is either a Left<L> (typically an error) or a Right<R> (a
@@ -395,6 +396,83 @@ export class Either<L, R> implements Monad<R> {
     return this.isLeft()
       ? handler(this.value as L)
       : (this as unknown as Either<L2, R>)
+  }
+
+  /* -----------------------------------------------------------------------
+   * Many values
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Apply `f` to each item in order and collect the Rights into one array;
+   * the first Left stops it, and `f` is not called for the items after.
+   * An empty array gives `Right([])`.
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * Left.
+   *
+   * This is Haskell's `traverse` (also `mapM`). Like `Array#map`, `f` also
+   * gets the item's index.
+   *
+   * @typeParam T - The item type.
+   * @typeParam L - The Left type `f` returns.
+   * @typeParam A - The Right type `f` returns.
+   * @param items - The items, in order.
+   * @param f - Turns one item into an Either, given the item and its index.
+   * @returns A Right holding every Right value in input order, or the first
+   *   Left.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const parsePort = (s: string): Either<string, number> =>
+   *   /^\d+$/.test(s) ? Either.right(Number(s)) : Either.left(`'${s}' is not a port`)
+   *
+   * Either.traverse(['80', '443'], parsePort) // Right([80, 443])
+   * Either.traverse(['80', 'http', 'x'], parsePort) // Left("'http' is not a port")
+   */
+  static traverse<T, L, A>(
+    items: readonly T[],
+    f: (item: T, index: number) => Either<L, A>
+  ): Either<L, A[]> {
+    const values: A[] = []
+    for (let i = 0; i < items.length; i++) {
+      const result = f(items[i] as T, i)
+      if (result.tag === 'left') return result as unknown as Either<L, A[]>
+      values.push(result.value as A)
+    }
+    return Either.right(values)
+  }
+
+  /**
+   * Turn an array of Eithers into an Either of an array: a Right holding
+   * every Right value in input order, or the first Left.
+   * An empty array gives `Right([])`. Nothing in it calls caller code, so it
+   * never throws.
+   *
+   * This is Haskell's `sequence` (Data.Traversable). A tuple gives a tuple:
+   * `[Either<string, number>, Either<HostError, string>]` gives
+   * `Either<string | HostError, [number, string]>`, with no `as const`. An
+   * array gives an array, and the Left is the union of the inputs' Lefts.
+   *
+   * @typeParam T - The array or tuple of Eithers.
+   * @param items - The Eithers, in order.
+   * @returns A Right holding the Right values in input order (a tuple for a
+   *   tuple), or the first Left.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const port: Either<string, number> = Either.right(8080)
+   * const host: Either<string, string> = Either.right('localhost')
+   *
+   * Either.sequence([host, port]) // Right(['localhost', 8080]), Either<string, [string, number]>
+   * Either.sequence([host, Either.left('no port')]) // Left('no port')
+   */
+  static sequence<const T extends readonly unknown[]>(
+    items: Eithers<T>
+  ): Either<LeftOf<T[number]>, { -readonly [K in keyof T]: RightOf<T[K]> }> {
+    const eithers = items as unknown as readonly Either<unknown, unknown>[]
+    return Either.traverse(eithers, (m) => m) as unknown as Either<
+      LeftOf<T[number]>,
+      { -readonly [K in keyof T]: RightOf<T[K]> }
+    >
   }
 
   /* -----------------------------------------------------------------------

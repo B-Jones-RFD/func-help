@@ -384,3 +384,118 @@ describe('IO.do with attempt', () => {
     expect(prog.run()).toBe('boom')
   })
 })
+
+describe('IO.traverse', () => {
+  it('gives [] for an empty array', () => {
+    expect(IO.traverse([], (n: number) => IO.of(n)).run()).toStrictEqual([])
+  })
+
+  it('runs the items in input order and keeps the results in order', () => {
+    const log: string[] = []
+    const io = IO.traverse(['a', 'b', 'c'], (s, i) =>
+      IO.from(() => {
+        log.push(s)
+        return `${s}${i}`
+      })
+    )
+    expect(io.run()).toStrictEqual(['a0', 'b1', 'c2'])
+    expect(log).toStrictEqual(['a', 'b', 'c'])
+  })
+
+  it('calls neither f nor any effect until run, and repeats on each run', () => {
+    const effect = vi.fn((n: number) => n)
+    const f = vi.fn((n: number) => IO.from(() => effect(n)))
+    const io = IO.traverse([1, 2], f)
+    expect(f).not.toHaveBeenCalled()
+    expect(effect).not.toHaveBeenCalled()
+    io.run()
+    io.run()
+    expect(f).toHaveBeenCalledTimes(4)
+    expect(effect).toHaveBeenCalledTimes(4)
+  })
+
+  it('throws from run and runs no later item', () => {
+    const boom = new Error('boom')
+    const later = vi.fn(() => 3)
+    const io = IO.traverse([0, 1, 2], (n) =>
+      n === 1
+        ? IO.from((): number => {
+            throw boom
+          })
+        : IO.from(n === 2 ? later : () => n)
+    )
+    expect(() => io.run()).toThrow(boom)
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  it('copies the array when built', () => {
+    const items = [1, 2]
+    const io = IO.traverse(items, (n) => IO.of(n))
+    items.push(3)
+    expect(io.run()).toStrictEqual([1, 2])
+  })
+})
+
+describe('IO.sequence', () => {
+  it('gives [] for an empty array', () => {
+    const items: IO<number>[] = []
+    expect(IO.sequence(items).run()).toStrictEqual([])
+  })
+
+  it('runs the IOs in order and keeps the results in order', () => {
+    const log: number[] = []
+    const step = (n: number) =>
+      IO.from(() => {
+        log.push(n)
+        return n
+      })
+    const items: IO<number>[] = [step(3), step(1), step(2)]
+    expect(IO.sequence(items).run()).toStrictEqual([3, 1, 2])
+    expect(log).toStrictEqual([3, 1, 2])
+  })
+
+  it('runs nothing until run, and every item again on each run', () => {
+    const effect = vi.fn(() => 1)
+    const io = IO.sequence([IO.from(effect), IO.from(effect)])
+    expect(effect).not.toHaveBeenCalled()
+    io.run()
+    io.run()
+    expect(effect).toHaveBeenCalledTimes(4)
+  })
+
+  it('collects a tuple of mixed values into a tuple', () => {
+    expect(
+      IO.sequence([IO.of('localhost'), IO.from(() => 8080)]).run()
+    ).toStrictEqual(['localhost', 8080])
+  })
+})
+
+describe('IO many-values laws', () => {
+  type RunView = readonly ['threw', string] | readonly ['ok', number[]]
+  const runView = (io: IO<number[]>): RunView => {
+    try {
+      return ['ok', io.run()]
+    } catch (e) {
+      return ['threw', (e as Error).message]
+    }
+  }
+  const arbIOOrThrow: fc.Arbitrary<IO<number>> = fc.oneof(
+    arbIO,
+    fc.string().map((s) =>
+      IO.from<number>(() => {
+        throw new Error(s)
+      })
+    )
+  )
+  const arbF = fc.func<[number, number], IO<number>>(arbIOOrThrow)
+
+  it('traverse(xs, f) is sequence(xs.map(f))', () => {
+    fc.assert(
+      fc.property(fc.array(fc.integer()), arbF, (xs, f) => {
+        expect(runView(IO.traverse(xs, f))).toStrictEqual(
+          runView(IO.sequence(xs.map((x, i) => f(x, i))))
+        )
+      })
+    )
+  })
+})

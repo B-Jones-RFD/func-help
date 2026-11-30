@@ -8,6 +8,7 @@
 import type { Monad } from '../types.js'
 import { Do } from '../utils/Do.js'
 import { Except } from './Except.js'
+import type { ValueOf } from '../utils/typeOf.js'
 
 /**
  * A synchronous side effect that has not run yet.
@@ -233,6 +234,80 @@ export class IO<A> implements Monad<A> {
    */
   attempt(): IO<Except<A>> {
     return new IO(() => Except.tryCatch(() => this.run()))
+  }
+
+  /* -----------------------------------------------------------------------
+   * Many values
+   * -------------------------------------------------------------------- */
+
+  /**
+   * An `IO` that applies `f` to each item in order, runs the `IO` it returns,
+   * and produces the results as one array. An empty array gives `[]`.
+   *
+   * Nothing runs, and `f` is not called, until `run()`; every `run()` runs
+   * every item again, in order. The array is copied when the `IO` is built,
+   * so changing it afterwards doesn't change what `run()` does. A throw from
+   * `f` or from an item is thrown from `run()`, and the items after it don't
+   * run.
+   *
+   * This is Haskell's `traverse` (also `mapM`). Like `Array#map`, `f` also
+   * gets the item's index.
+   *
+   * @typeParam T - The item type.
+   * @typeParam A - The value type of the `IO` `f` returns.
+   * @param items - The items, in order.
+   * @param f - Turns one item into an `IO`, given the item and its index.
+   * @returns An `IO` that produces every result in input order.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const read = (key: string): IO<string> => IO.from(() => `value of ${key}`)
+   *
+   * IO.traverse(['host', 'port'], read).run()
+   * // ['value of host', 'value of port']
+   */
+  static traverse<T, A>(
+    items: readonly T[],
+    f: (item: T, index: number) => IO<A>
+  ): IO<A[]> {
+    const copy = Array.from(items)
+    return new IO(() => {
+      const values: A[] = []
+      for (let i = 0; i < copy.length; i++) {
+        values.push(f(copy[i] as T, i).run())
+      }
+      return values
+    })
+  }
+
+  /**
+   * Turn an array of `IO`s into one `IO` that runs them in order and produces
+   * their results as an array. An empty array gives `[]`.
+   *
+   * Nothing runs until `run()`, and every `run()` runs every item again, in
+   * order. The array is copied when the `IO` is built. A throw from an item is
+   * thrown from `run()`, and the items after it don't run.
+   *
+   * This is Haskell's `sequence` (Data.Traversable). A tuple gives a tuple:
+   * `[IO<number>, IO<string>]` gives `IO<[number, string]>`, with no
+   * `as const`. An array gives an array.
+   *
+   * @typeParam T - The array or tuple of `IO`s.
+   * @param items - The `IO`s, in order.
+   * @returns An `IO` that produces the results in input order (a tuple for a
+   *   tuple).
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const both = IO.sequence([IO.of('localhost'), IO.from(() => 8080)])
+   * both.run() // ['localhost', 8080], typed [string, number]
+   */
+  static sequence<const T extends readonly IO<any>[]>(
+    items: T
+  ): IO<{ -readonly [K in keyof T]: ValueOf<T[K]> }> {
+    return IO.traverse(items, (m) => m) as unknown as IO<{
+      -readonly [K in keyof T]: ValueOf<T[K]>
+    }>
   }
 
   /* -----------------------------------------------------------------------

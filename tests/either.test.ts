@@ -528,3 +528,163 @@ describe('Either.do with the failure-side helpers', () => {
     expect(result?.message).toBe("bad port 'x'")
   })
 })
+
+describe('Either.traverse', () => {
+  type ListView = readonly ['left', string] | readonly ['right', number[]]
+  const viewList = (e: Either<string, number[]>) =>
+    e.fold<ListView>(
+      (l) => ['left', l],
+      (r) => ['right', r]
+    )
+  const parse = (s: string): Either<string, number> =>
+    /^\d+$/.test(s) ? Either.right(Number(s)) : Either.left(`bad '${s}'`)
+
+  it('gives Right([]) for an empty array', () => {
+    expect(viewList(Either.traverse([], parse))).toStrictEqual(['right', []])
+  })
+
+  it('collects the Rights in input order, passing each index', () => {
+    const f = vi.fn(parse)
+    expect(viewList(Either.traverse(['3', '1', '2'], f))).toStrictEqual([
+      'right',
+      [3, 1, 2],
+    ])
+    expect(f.mock.calls).toStrictEqual([
+      ['3', 0],
+      ['1', 1],
+      ['2', 2],
+    ])
+  })
+
+  it('stops at the first Left; f is not called for later items', () => {
+    const f = vi.fn(parse)
+    expect(viewList(Either.traverse(['1', 'x', '3', 'y'], f))).toStrictEqual([
+      'left',
+      "bad 'x'",
+    ])
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('lets a throw from f propagate from the call', () => {
+    const boom = new Error('boom')
+    expect(() =>
+      Either.traverse(['1'], (): Either<string, number> => {
+        throw boom
+      })
+    ).toThrow(boom)
+  })
+})
+
+describe('Either.sequence', () => {
+  type ListView = readonly ['left', string] | readonly ['right', number[]]
+  const viewList = (e: Either<string, number[]>) =>
+    e.fold<ListView>(
+      (l) => ['left', l],
+      (r) => ['right', r]
+    )
+
+  it('gives Right([]) for an empty array', () => {
+    const items: Either<string, number>[] = []
+    expect(viewList(Either.sequence(items))).toStrictEqual(['right', []])
+  })
+
+  it('collects the Rights in input order', () => {
+    const items: Either<string, number>[] = [
+      Either.right(3),
+      Either.right(1),
+      Either.right(2),
+    ]
+    expect(viewList(Either.sequence(items))).toStrictEqual(['right', [3, 1, 2]])
+  })
+
+  it('gives the first Left', () => {
+    const items: Either<string, number>[] = [
+      Either.right(1),
+      Either.left('first'),
+      Either.left('second'),
+    ]
+    expect(viewList(Either.sequence(items))).toStrictEqual(['left', 'first'])
+  })
+
+  it('collects a tuple of mixed Rights into a tuple', () => {
+    const port: Either<string, number> = Either.right(8080)
+    const host: Either<string, string> = Either.right('localhost')
+    expect(
+      Either.sequence([host, port]).fold<readonly unknown[]>(
+        (l) => ['left', l],
+        (r) => r
+      )
+    ).toStrictEqual(['localhost', 8080])
+  })
+})
+
+describe('Either many-values laws', () => {
+  type ListView = readonly ['left', string] | readonly ['right', number[]]
+  const viewList = (e: Either<string, number[]>) =>
+    e.fold<ListView>(
+      (l) => ['left', l],
+      (r) => ['right', r]
+    )
+  const arbF = fc.func<[number, number], Either<string, number>>(arbEither)
+
+  it('traverse(xs, f) is sequence(xs.map(f))', () => {
+    fc.assert(
+      fc.property(fc.array(fc.integer()), arbF, (xs, f) => {
+        expect(viewList(Either.traverse(xs, f))).toStrictEqual(
+          viewList(Either.sequence(xs.map((x, i) => f(x, i))))
+        )
+      })
+    )
+  })
+
+  it('sequence(xs) is the first Left, or else every Right in order', () => {
+    const reference = (xs: Either<string, number>[]): ListView => {
+      const values: number[] = []
+      for (const x of xs) {
+        const v = view(x)
+        if (v[0] === 'left') return v
+        values.push(v[1])
+      }
+      return ['right', values]
+    }
+    fc.assert(
+      fc.property(fc.array(arbEither), (xs) => {
+        expect(viewList(Either.sequence(xs))).toStrictEqual(reference(xs))
+      })
+    )
+  })
+})
+
+describe('Either.do with sequence', () => {
+  class HostError extends Error {
+    readonly kind = 'host'
+  }
+  const parsePort = (s: string): Either<string, number> =>
+    /^\d+$/.test(s) ? Either.right(Number(s)) : Either.left(`bad port '${s}'`)
+  const checkHost = (h: string): Either<HostError, string> =>
+    h.length > 0 ? Either.right(h) : Either.left(new HostError('no host'))
+
+  const address = (host: string, port: string) =>
+    Either.do(function* () {
+      const [p, h] = yield* Either.sequence([parsePort(port), checkHost(host)])
+      return `${h}:${p}`
+    })
+
+  it('binds the tuple of Right values', () => {
+    expect(
+      address('localhost', '80').fold(
+        () => 'left',
+        (a) => a
+      )
+    ).toBe('localhost:80')
+  })
+
+  it('stops at the first Left in the tuple', () => {
+    expect(
+      address('', '80').fold(
+        (e) => (e instanceof HostError ? e.message : e),
+        (a) => a
+      )
+    ).toBe('no host')
+  })
+})

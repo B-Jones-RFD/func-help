@@ -10,5 +10,12 @@
   "categorizeByGroup": true,
   "navigation": { "includeCategories": true },
   "treatWarningsAsErrors": false,
-  "cleanOutputDir": true
+  "cleanOutputDir": true,
+  "intentionallyNotExported": [
+    "Eithers",
+    "Excepts",
+    "LeftOf",
+    "RightOf",
+    "ValueOf"
+  ]
 }

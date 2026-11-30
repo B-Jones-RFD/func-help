@@ -10,6 +10,7 @@ import type { Monad } from '../types.js'
 import { Do } from '../utils/Do.js'
 import { Either } from './Either.js'
 import { toError } from '../utils/toError.js'
+import type { Excepts, ValueOf } from '../utils/typeOf.js'
 
 /**
  * A value that is either failed, holding an `Error`, or ok, holding an `A`.
@@ -355,6 +356,81 @@ export class Except<A> implements Monad<A> {
    */
   catchError(handler: (e: Error) => Except<A>): Except<A> {
     return this.tag === 'failed' ? handler(this.value as Error) : this
+  }
+
+  /* -----------------------------------------------------------------------
+   * Many values
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Apply `f` to each item in order and collect the values into one array;
+   * the first failure stops it, and `f` is not called for the items after.
+   * An empty array gives ok `[]`.
+   *
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * failure.
+   *
+   * This is Haskell's `traverse` (also `mapM`). Like `Array#map`, `f` also
+   * gets the item's index.
+   *
+   * @typeParam T - The item type.
+   * @typeParam A - The value type `f` returns.
+   * @param items - The items, in order.
+   * @param f - Turns one item into an `Except`, given the item and its index.
+   * @returns Ok holding every value in input order, or the first failure.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * const parsePort = (s: string): Except<number> =>
+   *   /^\d+$/.test(s)
+   *     ? Except.ok(Number(s))
+   *     : Except.failed(new Error(`'${s}' is not a port`))
+   *
+   * Except.traverse(['80', '443'], parsePort) // ok [80, 443]
+   * Except.traverse(['80', 'http'], parsePort) // failed: 'http' is not a port
+   */
+  static traverse<T, A>(
+    items: readonly T[],
+    f: (item: T, index: number) => Except<A>
+  ): Except<A[]> {
+    const values: A[] = []
+    for (let i = 0; i < items.length; i++) {
+      const result = f(items[i] as T, i)
+      if (result.tag === 'failed') return result as unknown as Except<A[]>
+      values.push(result.value as A)
+    }
+    return Except.ok(values)
+  }
+
+  /**
+   * Turn an array of `Except`s into an `Except` of an array: ok holding every
+   * value in input order, or the first failure.
+   * An empty array gives ok `[]`. Nothing in it calls caller code, so it
+   * never throws.
+   *
+   * This is Haskell's `sequence` (Data.Traversable). A tuple gives a tuple:
+   * `[Except<number>, Except<string>]` gives `Except<[number, string]>`, with
+   * no `as const`. An array gives an array.
+   *
+   * @typeParam T - The array or tuple of `Except`s.
+   * @param items - The `Except`s, in order.
+   * @returns Ok holding the values in input order (a tuple for a tuple), or
+   *   the first failure.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * Except.sequence([Except.ok('localhost'), Except.ok(8080)])
+   * // ok ['localhost', 8080], Except<[string, number]>
+   * Except.sequence([Except.ok('localhost'), Except.failed(new Error('no port'))])
+   * // failed: no port
+   */
+  static sequence<const T extends readonly unknown[]>(
+    items: Excepts<T>
+  ): Except<{ -readonly [K in keyof T]: ValueOf<T[K]> }> {
+    const excepts = items as unknown as readonly Except<unknown>[]
+    return Except.traverse(excepts, (m) => m) as unknown as Except<{
+      -readonly [K in keyof T]: ValueOf<T[K]>
+    }>
   }
 
   /* -----------------------------------------------------------------------

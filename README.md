@@ -118,7 +118,7 @@ const port: Either<Error, number> = parsePort('http')
   .tap((n) => console.log(`using port ${n}`))
 ```
 
-**Where a throw surfaces:** a function you pass to `map`, `bind`, `tap`, `mapLeft`, `bimap`, `catchError`, `fold`, `match`, `getOrElse` or `fromNullable` that throws propagates synchronously from that call; it is not captured as a `Left`. Only `tryCatch` captures throws, and only from `effect`: if `onError` throws, that error propagates from `tryCatch`.
+**Where a throw surfaces:** a function you pass to `map`, `bind`, `tap`, `mapLeft`, `bimap`, `catchError`, `fold`, `match`, `getOrElse` or `fromNullable` that throws propagates synchronously from that call; it is not captured as a `Left`. Only `tryCatch` captures throws, and only from `effect`: if `onError` throws, that error propagates from `tryCatch`. A function you pass to `Either.traverse` that throws propagates from that call too.
 
 ### Except
 
@@ -160,7 +160,7 @@ const reason: Either<string, number> = Except.failed<number>(new Error('bad'))
   .mapLeft((e) => e.message)
 ```
 
-**Where a throw surfaces:** the same as `Either`. A function you pass to `map`, `bind`, `tap`, `mapError`, `catchError`, `fold`, `match`, `getOrElse` or `fromNullable` that throws propagates from that call and is not captured as a failure. Only `tryCatch` captures throws, and only from `effect`.
+**Where a throw surfaces:** the same as `Either`. A function you pass to `map`, `bind`, `tap`, `mapError`, `catchError`, `fold`, `match`, `getOrElse` or `fromNullable` that throws propagates from that call and is not captured as a failure. Only `tryCatch` captures throws, and only from `effect`. A function you pass to `Except.traverse` that throws propagates from that call too.
 
 ### IO
 
@@ -198,7 +198,7 @@ readConfig
   ) // 'failed: no config file'
 ```
 
-**Where a throw surfaces:** a throw in the effect or in a function you pass to `map`, `bind` or `tap` is thrown from `run()`, not from the call that built the `IO`. After `attempt()`, a throw anywhere earlier in the chain becomes a failed `Except` instead, and a non-`Error` is wrapped as `Except.tryCatch` wraps it. A function chained after `attempt()` throws from `run()` as usual, and a promise from `IO.fromPromise` is not awaited, so its rejection is not captured; use `AsyncIO` for that.
+**Where a throw surfaces:** a throw in the effect or in a function you pass to `map`, `bind` or `tap` is thrown from `run()`, not from the call that built the `IO`. After `attempt()`, a throw anywhere earlier in the chain becomes a failed `Except` instead, and a non-`Error` is wrapped as `Except.tryCatch` wraps it. A function chained after `attempt()` throws from `run()` as usual, and a promise from `IO.fromPromise` is not awaited, so its rejection is not captured; use `AsyncIO` for that. For `IO.traverse` and `IO.sequence`, a throw from `f` or from an item is thrown from `run()`, and the items after it don't run.
 
 ### AsyncIO
 
@@ -241,7 +241,7 @@ result.fold(
 ) // 'failed: offline'
 ```
 
-**Where a throw surfaces:** every error, including a synchronous throw from the `from` effect, a throw from an IO lifted with `fromIO`, and a throw in a function you pass to `map`, `bind` or `tap`, rejects the promise `run()` returns. `run()` never throws. After `attempt()`, every such error becomes a failed `Except` instead (a non-`Error` is wrapped as `Except.tryCatch` wraps it), and a function chained after `attempt()` rejects as usual.
+**Where a throw surfaces:** every error, including a synchronous throw from the `from` effect, a throw from an IO lifted with `fromIO`, and a throw in a function you pass to `map`, `bind` or `tap`, rejects the promise `run()` returns. `run()` never throws. After `attempt()`, every such error becomes a failed `Except` instead (a non-`Error` is wrapped as `Except.tryCatch` wraps it), and a function chained after `attempt()` rejects as usual. For the many-value statics, a throw from `f` or a rejected item rejects `run()`: `traverse` and `sequence` don't start the items after it, and `mapConcurrently` and `concurrently` reject with the first rejection in time while the rest keep running.
 
 ### Moving between types
 
@@ -255,6 +255,50 @@ The types convert into one another along one route, from synchronous and pure to
 There is no `AsyncIO.fromEither`, because a `Left` need not be an `Error`, and a promise rejected with something else loses its stack. Go through `Except`. A promise value lifted with `fromIO` or `fromExcept` is awaited, as `AsyncIO.of` awaits one, but the type still says `AsyncIO<Promise<…>>`; lift an `IO<Promise<A>>` with `AsyncIO.from(() => io.run())`.
 
 [`examples/pipeline.ts`](examples/pipeline.ts) runs a pipeline through all four: an `IO` reads a setting, an `Either` parses it, `Except` carries the error into `AsyncIO`, and `attempt` folds the outcome into a message.
+
+### Combining many values
+
+Every type has `traverse(items, f)` and `sequence(items)` as statics (Haskell's `traverse` and `sequence`). `traverse` applies `f` to each item (`f` also gets the index, as with `Array#map`) and collects the results into one value of the type; `sequence` does the same for an array that already holds the values. An empty array gives `[]`, results keep input order, and `traverse(xs, f)` is `sequence(xs.map(f))`.
+
+```ts
+import { Either, Except, IO } from '@b-jones-rfd/func-help'
+
+const parsePort = (s: string): Either<string, number> =>
+  /^\d+$/.test(s)
+    ? Either.right(Number(s))
+    : Either.left(`'${s}' is not a port`)
+
+Either.traverse(['80', '443'], parsePort) // Right([80, 443])
+Either.traverse(['80', 'http'], parsePort) // Left("'http' is not a port")
+
+// A tuple stays a tuple, typed per position, with no `as const`.
+const address = Except.sequence([Except.ok('localhost'), Except.ok(8080)])
+// Except<[string, number]>
+
+const reads = IO.sequence([IO.from(() => 'a'), IO.from(() => 1)])
+reads.run() // ['a', 1]; nothing ran until here
+```
+
+- **`Either` and `Except`** stop at the first failure, and `f` is not called for the items after it. `Either.sequence`'s Left is the union of the items' Left types.
+- **`IO` and `AsyncIO`** are lazy: nothing runs, and `f` is not called, until `run()`, and every `run()` runs every item again. The array is copied when the value is built.
+- **`sequence` keeps a tuple's shape:** `[Either<string, number>, Either<HostError, string>]` gives `Either<string | HostError, [number, string]>`. An array gives an array. The result is a new, mutable array.
+
+`AsyncIO.traverse` and `AsyncIO.sequence` run the items one after another: each starts only after the one before resolves, and the first rejection stops the rest. To run them at the same time, use `AsyncIO.mapConcurrently(items, f)` and `AsyncIO.concurrently(items)` (from Haskell's `async` package):
+
+```ts
+import { AsyncIO } from '@b-jones-rfd/func-help'
+
+const loadUser = AsyncIO.from(() => Promise.resolve({ name: 'Ada' }))
+const loadTheme = AsyncIO.from(() => Promise.resolve('dark'))
+
+const [user, theme] = await AsyncIO.concurrently([loadUser, loadTheme]).run()
+```
+
+- Every item starts at once, with no limit, and the results keep input order, not the order they finish.
+- The first rejection in time rejects `run()`, as with `Promise.all`. The others keep running, because `AsyncIO` has no cancellation, and their rejections are observed, so none goes unhandled. A synchronous throw from `f` counts as that item's rejection.
+- Haskell's `concurrently` takes two actions and returns a pair; this one takes any number, typed per position.
+
+[`examples/many.ts`](examples/many.ts) runs each of these, and shows `traverse` taking the sum of the delays where `mapConcurrently` takes about the longest.
 
 ### State
 
@@ -414,6 +458,8 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `Either.fromNullable` | static method   | `null` or `undefined` becomes a `Left` from `onNull()`; anything else is a `Right`.                                                                 |
 | `Either.tryCatch`     | static method   | Run `effect`: its result is a `Right`, a throw is a `Left` (`unknown`, or mapped by `onError`).                                                     |
 | `Either.do`           | static method   | A `do` block over `Either`: `yield*` binds each `Right`, and the first `Left` stops it. The Left is the union of the yielded Lefts. Haskell's `do`. |
+| `Either.traverse`     | static method   | Apply `f` to each item and collect the Rights; the first Left stops it. Haskell's `traverse`.                                                       |
+| `Either.sequence`     | static method   | An array (or tuple) of Eithers as an Either of an array (or tuple); the first Left wins. Haskell's `sequence`.                                      |
 | `isLeft`              | instance method | Type guard: narrows to the `Left` side.                                                                                                             |
 | `isRight`             | instance method | Type guard: narrows to the `Right` side.                                                                                                            |
 | `map`                 | instance method | Apply `f` to a `Right`; a `Left` passes through. Haskell's `fmap`.                                                                                  |
@@ -440,6 +486,8 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `Except.tryCatch`     | static method   | Run `effect`: its result is a success, a throw is a failure (non-`Error` throws are wrapped).            |
 | `Except.fromEither`   | static method   | An `Either<Error, A>` as an `Except`. Haskell's `except`.                                                |
 | `Except.do`           | static method   | A `do` block over `Except`: `yield*` binds each success, and the first failure stops it. Haskell's `do`. |
+| `Except.traverse`     | static method   | Apply `f` to each item and collect the values; the first failure stops it. Haskell's `traverse`.         |
+| `Except.sequence`     | static method   | An array (or tuple) of `Except`s as an `Except` of an array (or tuple). Haskell's `sequence`.            |
 | `isError`             | instance method | `true` for a failure.                                                                                    |
 | `isOk`                | instance method | `true` for a success.                                                                                    |
 | `map`                 | instance method | Apply `f` to a success; a failure passes through. Haskell's `fmap`.                                      |
@@ -462,6 +510,8 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `IO.from`           | static method   | Wrap a side effect without running it.                                                                 |
 | `IO.fromPromise`    | static method   | Wrap a promise-returning effect as an `IO<Promise<A>>`.                                                |
 | `IO.do`             | static method   | A `do` block as an `IO`: `yield*` binds each result. Runs only on `run()`. Haskell's `do`.             |
+| `IO.traverse`       | static method   | An `IO` that applies `f` to each item and runs the results in order. Haskell's `traverse`.             |
+| `IO.sequence`       | static method   | An `IO` that runs an array (or tuple) of `IO`s in order. Haskell's `sequence`.                         |
 | `run`               | instance method | Run the effect and return its result. Runs the whole chain on every call.                              |
 | `map`               | instance method | Transform the result. Haskell's `fmap`.                                                                |
 | `bind`              | instance method | Chain a step that returns an `IO`. Haskell's `>>=`.                                                    |
@@ -471,20 +521,24 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 
 ### AsyncIO
 
-| Export               | Kind            | Summary                                                                                                          |
-| -------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `AsyncIO`            | class           | An asynchronous side effect, run only by `run()`.                                                                |
-| `AsyncIO.of`         | static method   | Lift a value into `AsyncIO`. Haskell's `pure`.                                                                   |
-| `AsyncIO.from`       | static method   | Wrap a promise-returning effect without running it.                                                              |
-| `AsyncIO.fromIO`     | static method   | Lift an `IO`; it runs each time the `AsyncIO` runs. Haskell's `liftIO`.                                          |
-| `AsyncIO.fromExcept` | static method   | Lift an `Except`; a failure rejects with its `Error`. Haskell's `liftEither`.                                    |
-| `AsyncIO.do`         | static method   | A `do` block as an `AsyncIO`: `yield*` waits for and binds each result. Haskell's `do`.                          |
-| `run`                | instance method | Run the effect and return a promise of its result. Never throws; every error rejects.                            |
-| `map`                | instance method | Transform the result once it resolves. Haskell's `fmap`.                                                         |
-| `bind`               | instance method | Chain a step that returns an `AsyncIO`. Haskell's `>>=`.                                                         |
-| `tap`                | instance method | Run an extra side effect with the result, keeping the result.                                                    |
-| `attempt`            | instance method | An `AsyncIO<Except<A>>`: a rejection in the chain becomes a failure, and `run()` never rejects. Haskell's `try`. |
-| `[Symbol.iterator]`  | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.                               |
+| Export                    | Kind            | Summary                                                                                                                          |
+| ------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `AsyncIO`                 | class           | An asynchronous side effect, run only by `run()`.                                                                                |
+| `AsyncIO.of`              | static method   | Lift a value into `AsyncIO`. Haskell's `pure`.                                                                                   |
+| `AsyncIO.from`            | static method   | Wrap a promise-returning effect without running it.                                                                              |
+| `AsyncIO.fromIO`          | static method   | Lift an `IO`; it runs each time the `AsyncIO` runs. Haskell's `liftIO`.                                                          |
+| `AsyncIO.fromExcept`      | static method   | Lift an `Except`; a failure rejects with its `Error`. Haskell's `liftEither`.                                                    |
+| `AsyncIO.do`              | static method   | A `do` block as an `AsyncIO`: `yield*` waits for and binds each result. Haskell's `do`.                                          |
+| `AsyncIO.traverse`        | static method   | Apply `f` to each item and run the results one after another. Haskell's `traverse`.                                              |
+| `AsyncIO.sequence`        | static method   | Run an array (or tuple) of `AsyncIO`s one after another. Haskell's `sequence`.                                                   |
+| `AsyncIO.mapConcurrently` | static method   | Apply `f` to each item and run the results at the same time, in input order. Haskell's `mapConcurrently` (async).                |
+| `AsyncIO.concurrently`    | static method   | Run an array (or tuple) of `AsyncIO`s at the same time; a typed `Promise.all`. Haskell's `concurrently` (async), for any number. |
+| `run`                     | instance method | Run the effect and return a promise of its result. Never throws; every error rejects.                                            |
+| `map`                     | instance method | Transform the result once it resolves. Haskell's `fmap`.                                                                         |
+| `bind`                    | instance method | Chain a step that returns an `AsyncIO`. Haskell's `>>=`.                                                                         |
+| `tap`                     | instance method | Run an extra side effect with the result, keeping the result.                                                                    |
+| `attempt`                 | instance method | An `AsyncIO<Except<A>>`: a rejection in the chain becomes a failure, and `run()` never rejects. Haskell's `try`.                 |
+| `[Symbol.iterator]`       | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.                                               |
 
 ### State
 

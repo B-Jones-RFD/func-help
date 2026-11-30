@@ -183,3 +183,45 @@ describe('Except.do', () => {
     Except.do(mixed)
   })
 })
+
+describe('Except.sequence and Except.traverse', () => {
+  it('should keep a tuple as a tuple, with or without as const', () => {
+    expectTypeOf(Except.sequence([Except.ok(1), Except.ok('a')])).toEqualTypeOf<
+      Except<[number, string]>
+    >()
+    expectTypeOf(
+      Except.sequence([Except.ok(1), Except.ok('a')] as const)
+    ).toEqualTypeOf<Except<[number, string]>>()
+  })
+
+  it('should infer an inline failure on its own, not from the parameter', () => {
+    expectTypeOf(
+      Except.sequence([Except.ok(1), Except.failed(new Error('x'))])
+    ).toEqualTypeOf<Except<[number, never]>>()
+  })
+
+  it('should give an array for an array, readonly or not', () => {
+    const items: Except<number>[] = []
+    expectTypeOf(Except.sequence(items)).toEqualTypeOf<Except<number[]>>()
+    const frozen: readonly Except<number>[] = []
+    expectTypeOf(Except.sequence(frozen)).toEqualTypeOf<Except<number[]>>()
+  })
+
+  it('should give Except<[]> for an empty tuple', () => {
+    expectTypeOf(Except.sequence([])).toEqualTypeOf<Except<[]>>()
+  })
+
+  it('should type traverse as an Except of an array', () => {
+    const result = Except.traverse(['1'], (s, i) => {
+      expectTypeOf(s).toEqualTypeOf<string>()
+      expectTypeOf(i).toEqualTypeOf<number>()
+      return Except.ok(Number(s))
+    })
+    expectTypeOf(result).toEqualTypeOf<Except<number[]>>()
+  })
+
+  it('should reject an array holding something other than an Except', () => {
+    // @ts-expect-error every item must be an Except
+    Except.sequence([Either.right(1)])
+  })
+})

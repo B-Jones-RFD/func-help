@@ -300,3 +300,73 @@ export const asyncIOAttemptIsExact: Equal<
   AsyncIO<Except<number>>
 > = true
 export const asyncIOAttempt: AsyncIO<Except<number>> = asyncIOAttemptInferred
+
+// Many values. Equal checks the tuple results exactly, with and without
+// as const, so 5.8's const type parameter inference is checked.
+const eitherTraverseInferred = Either.traverse(['80'], parsePort)
+export const eitherTraverseIsExact: Equal<
+  typeof eitherTraverseInferred,
+  Either<string, number[]>
+> = true
+export const eitherTraverse: Either<string, number[]> = eitherTraverseInferred
+const eitherSequenceInferred = Either.sequence([
+  parsePort('80'),
+  lookupHost(80),
+])
+export const eitherSequenceIsExact: Equal<
+  typeof eitherSequenceInferred,
+  Either<string | HostError, [number, string]>
+> = true
+const eitherSequenceConstInferred = Either.sequence([
+  parsePort('80'),
+  lookupHost(80),
+] as const)
+export const eitherSequenceConstIsExact: Equal<
+  typeof eitherSequenceConstInferred,
+  Either<string | HostError, [number, string]>
+> = true
+export const eitherSequence: Either<string | HostError, [number, string]> =
+  eitherSequenceInferred
+const eitherList: Either<string, number>[] = [either, eitherLeft]
+export const eitherSequenceArray: Either<string, number[]> =
+  Either.sequence(eitherList)
+
+export const exceptTraverse: Except<number[]> = Except.traverse(
+  [1, 2],
+  (n: number): Except<number> => Except.ok(n)
+)
+export const exceptSequence: Except<[number, string]> = Except.sequence([
+  except,
+  Except.ok('a'),
+])
+
+export const ioTraverse: IO<number[]> = IO.traverse(
+  [1, 2],
+  (n: number): IO<number> => IO.of(n)
+)
+export const ioSequence: IO<[number, string]> = IO.sequence([io, IO.of('a')])
+
+export const asyncIOTraverse: AsyncIO<number[]> = AsyncIO.traverse(
+  [1, 2],
+  (n: number): AsyncIO<number> => AsyncIO.of(n)
+)
+export const asyncIOSequence: AsyncIO<[number, string]> = AsyncIO.sequence([
+  asyncIO,
+  AsyncIO.of('a'),
+])
+const mapConcurrentlyInferred = AsyncIO.mapConcurrently(
+  [1, 2],
+  (n: number): AsyncIO<number> => AsyncIO.of(n)
+)
+export const asyncIOMapConcurrentlyIsExact: Equal<
+  typeof mapConcurrentlyInferred,
+  AsyncIO<number[]>
+> = true
+export const asyncIOMapConcurrently: AsyncIO<number[]> = mapConcurrentlyInferred
+const concurrentlyInferred = AsyncIO.concurrently([asyncIO, AsyncIO.of('a')])
+export const asyncIOConcurrentlyIsExact: Equal<
+  typeof concurrentlyInferred,
+  AsyncIO<[number, string]>
+> = true
+export const asyncIOConcurrently: AsyncIO<[number, string]> =
+  concurrentlyInferred
