@@ -231,7 +231,7 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
       typescript-floor:
-        specifier: npm:typescript@~5.8.3
+        specifier: npm:typescript@~5.8.0
         version: typescript@5.8.3
       unrun:
         specifier: ^0.3.1

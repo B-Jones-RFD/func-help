@@ -56,6 +56,8 @@ export class State<S, A> implements Monad<A> {
    * import { State } from '@b-jones-rfd/func-help'
    *
    * State.return<number, string>('ok').run(5) // ['ok', 5]
+   * @deprecated Use {@link State.of} instead (Haskell's `pure`).
+   *   `State.return` is removed in 0.6.0.
    */
   static return<S, A>(value: A): State<S, A> {
     return new State((s) => [value, s])
@@ -120,6 +122,8 @@ export class State<S, A> implements Monad<A> {
    *
    * const double = State.get<number>().flatMap((n) => State.put(n * 2))
    * double.exec(4) // 8
+   * @deprecated Use {@link bind} instead, which is the same
+   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
    */
   flatMap<B>(f: (a: A) => State<S, B>): State<S, B> {
     return new State((s0) => {

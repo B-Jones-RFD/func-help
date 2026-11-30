@@ -162,6 +162,8 @@ export class IO<A> implements Monad<A> {
    * const total: number = IO.of(2)
    *   .flatMap((n) => IO.from(() => n + 1))
    *   .run() // 3
+   * @deprecated Use {@link bind} instead, which is the same
+   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
    */
   flatMap<B>(f: (a: A) => IO<B>): IO<B> {
     return new IO(() => f(this.effect()).run())

@@ -278,6 +278,8 @@ export class Either<L, R> implements Monad<R> {
    *
    * Either.right<number, string>(4).flatMap(half) // Right(2)
    * Either.right<number, string>(3).flatMap(half) // Left('odd')
+   * @deprecated Use {@link bind} instead, which is the same
+   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
    */
   flatMap<B>(f: (r: R) => Either<L, B>): Either<L, B> {
     return this.isRight()

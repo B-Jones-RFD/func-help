@@ -278,106 +278,106 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 
 ### Either
 
-| Export                | Kind            | Summary                                                                                         |
-| --------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
-| `Either`              | class           | A `Left<L>` (usually an error) or a `Right<R>` (a success). Haskell's `Either l r`.             |
-| `Either.left`         | static method   | Construct a `Left`. Haskell's `Left`.                                                           |
-| `Either.right`        | static method   | Construct a `Right`. Haskell's `Right`.                                                         |
-| `Either.of`           | static method   | Lift a value into a `Right`. Haskell's `pure`.                                                  |
-| `Either.fromNullable` | static method   | `null` or `undefined` becomes a `Left` from `onNull()`; anything else is a `Right`.             |
-| `Either.tryCatch`     | static method   | Run `effect`: its result is a `Right`, a throw is a `Left` (`unknown`, or mapped by `onError`). |
-| `isLeft`              | instance method | Type guard: narrows to the `Left` side.                                                         |
-| `isRight`             | instance method | Type guard: narrows to the `Right` side.                                                        |
-| `map`                 | instance method | Apply `f` to a `Right`; a `Left` passes through. Haskell's `fmap`.                              |
-| `flatMap`             | instance method | Chain a step that returns an `Either`; a `Left` short-circuits. Haskell's `>>=`.                |
-| `bind`                | instance method | Alias of `flatMap`.                                                                             |
-| `fold`                | instance method | Collapse to one value with `onLeft` or `onRight`. Haskell's `either`.                           |
-| `match`               | instance method | Collapse to one value with handlers `{ left, right }`.                                          |
-| `getOrElse`           | instance method | The `Right` value, or `fallback(left)`. Haskell's `fromRight`, with a function.                 |
-| `swap`                | instance method | Exchange `Left` and `Right`.                                                                    |
+| Export                | Kind            | Summary                                                                                                                    |
+| --------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `Either`              | class           | A `Left<L>` (usually an error) or a `Right<R>` (a success). Haskell's `Either l r`.                                        |
+| `Either.left`         | static method   | Construct a `Left`. Haskell's `Left`.                                                                                      |
+| `Either.right`        | static method   | Construct a `Right`. Haskell's `Right`.                                                                                    |
+| `Either.of`           | static method   | Lift a value into a `Right`. Haskell's `pure`.                                                                             |
+| `Either.fromNullable` | static method   | `null` or `undefined` becomes a `Left` from `onNull()`; anything else is a `Right`.                                        |
+| `Either.tryCatch`     | static method   | Run `effect`: its result is a `Right`, a throw is a `Left` (`unknown`, or mapped by `onError`).                            |
+| `isLeft`              | instance method | Type guard: narrows to the `Left` side.                                                                                    |
+| `isRight`             | instance method | Type guard: narrows to the `Right` side.                                                                                   |
+| `map`                 | instance method | Apply `f` to a `Right`; a `Left` passes through. Haskell's `fmap`.                                                         |
+| `flatMap`             | instance method | Deprecated: use `bind`; removed in 0.6.0. Chain a step that returns an `Either`; a `Left` short-circuits. Haskell's `>>=`. |
+| `bind`                | instance method | Alias of `flatMap`.                                                                                                        |
+| `fold`                | instance method | Collapse to one value with `onLeft` or `onRight`. Haskell's `either`.                                                      |
+| `match`               | instance method | Collapse to one value with handlers `{ left, right }`.                                                                     |
+| `getOrElse`           | instance method | The `Right` value, or `fallback(left)`. Haskell's `fromRight`, with a function.                                            |
+| `swap`                | instance method | Exchange `Left` and `Right`.                                                                                               |
 
 ### Except
 
-| Export                | Kind            | Summary                                                                                             |
-| --------------------- | --------------- | --------------------------------------------------------------------------------------------------- |
-| `Except`              | class           | A failure holding an `Error`, or a success holding an `A`. Like mtl's `Except`, with `Error` fixed. |
-| `Except.failed`       | static method   | Construct a failure. Haskell's `throwError`.                                                        |
-| `Except.ok`           | static method   | Construct a success.                                                                                |
-| `Except.of`           | static method   | Lift a value into a success. Haskell's `pure`.                                                      |
-| `Except.fromNullable` | static method   | `null` or `undefined` becomes a failure from `onNull()`; anything else is a success.                |
-| `Except.tryCatch`     | static method   | Run `effect`: its result is a success, a throw is a failure (non-`Error` throws are wrapped).       |
-| `isError`             | instance method | `true` for a failure.                                                                               |
-| `isOk`                | instance method | `true` for a success.                                                                               |
-| `map`                 | instance method | Apply `f` to a success; a failure passes through. Haskell's `fmap`.                                 |
-| `flatMap`             | instance method | Chain a step that returns an `Except`; a failure short-circuits. Haskell's `>>=`.                   |
-| `bind`                | instance method | Alias of `flatMap`.                                                                                 |
-| `fold`                | instance method | Collapse to one value with `onError` or `onSuccess`.                                                |
-| `match`               | instance method | Collapse to one value with handlers `{ failed, ok }`.                                               |
-| `getOrElse`           | instance method | The success value, or `fallback(error)`.                                                            |
+| Export                | Kind            | Summary                                                                                                                     |
+| --------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `Except`              | class           | A failure holding an `Error`, or a success holding an `A`. Like mtl's `Except`, with `Error` fixed.                         |
+| `Except.failed`       | static method   | Construct a failure. Haskell's `throwError`.                                                                                |
+| `Except.ok`           | static method   | Construct a success.                                                                                                        |
+| `Except.of`           | static method   | Lift a value into a success. Haskell's `pure`.                                                                              |
+| `Except.fromNullable` | static method   | `null` or `undefined` becomes a failure from `onNull()`; anything else is a success.                                        |
+| `Except.tryCatch`     | static method   | Run `effect`: its result is a success, a throw is a failure (non-`Error` throws are wrapped).                               |
+| `isError`             | instance method | `true` for a failure.                                                                                                       |
+| `isOk`                | instance method | `true` for a success.                                                                                                       |
+| `map`                 | instance method | Apply `f` to a success; a failure passes through. Haskell's `fmap`.                                                         |
+| `flatMap`             | instance method | Deprecated: use `bind`; removed in 0.6.0. Chain a step that returns an `Except`; a failure short-circuits. Haskell's `>>=`. |
+| `bind`                | instance method | Alias of `flatMap`.                                                                                                         |
+| `fold`                | instance method | Collapse to one value with `onError` or `onSuccess`.                                                                        |
+| `match`               | instance method | Collapse to one value with handlers `{ failed, ok }`.                                                                       |
+| `getOrElse`           | instance method | The success value, or `fallback(error)`.                                                                                    |
 
 ### IO
 
-| Export           | Kind            | Summary                                                                   |
-| ---------------- | --------------- | ------------------------------------------------------------------------- |
-| `IO`             | class           | A synchronous side effect, run only by `run()`. Haskell's `IO a`.         |
-| `IO.of`          | static method   | Lift a value into `IO`. Haskell's `pure`.                                 |
-| `IO.from`        | static method   | Wrap a side effect without running it.                                    |
-| `IO.fromPromise` | static method   | Wrap a promise-returning effect as an `IO<Promise<A>>`.                   |
-| `run`            | instance method | Run the effect and return its result. Runs the whole chain on every call. |
-| `map`            | instance method | Transform the result. Haskell's `fmap`.                                   |
-| `flatMap`        | instance method | Chain a step that returns an `IO`. Haskell's `>>=`.                       |
-| `bind`           | instance method | Alias of `flatMap`.                                                       |
-| `tap`            | instance method | Run an extra side effect with the result, keeping the result.             |
+| Export           | Kind            | Summary                                                                                       |
+| ---------------- | --------------- | --------------------------------------------------------------------------------------------- |
+| `IO`             | class           | A synchronous side effect, run only by `run()`. Haskell's `IO a`.                             |
+| `IO.of`          | static method   | Lift a value into `IO`. Haskell's `pure`.                                                     |
+| `IO.from`        | static method   | Wrap a side effect without running it.                                                        |
+| `IO.fromPromise` | static method   | Wrap a promise-returning effect as an `IO<Promise<A>>`.                                       |
+| `run`            | instance method | Run the effect and return its result. Runs the whole chain on every call.                     |
+| `map`            | instance method | Transform the result. Haskell's `fmap`.                                                       |
+| `flatMap`        | instance method | Deprecated: use `bind`; removed in 0.6.0. Chain a step that returns an `IO`. Haskell's `>>=`. |
+| `bind`           | instance method | Alias of `flatMap`.                                                                           |
+| `tap`            | instance method | Run an extra side effect with the result, keeping the result.                                 |
 
 ### AsyncIO
 
-| Export         | Kind            | Summary                                                                               |
-| -------------- | --------------- | ------------------------------------------------------------------------------------- |
-| `AsyncIO`      | class           | An asynchronous side effect, run only by `run()`.                                     |
-| `AsyncIO.of`   | static method   | Lift a value into `AsyncIO`. Haskell's `pure`.                                        |
-| `AsyncIO.from` | static method   | Wrap a promise-returning effect without running it.                                   |
-| `run`          | instance method | Run the effect and return a promise of its result. Never throws; every error rejects. |
-| `map`          | instance method | Transform the result once it resolves. Haskell's `fmap`.                              |
-| `flatMap`      | instance method | Chain a step that returns an `AsyncIO`. Haskell's `>>=`.                              |
-| `bind`         | instance method | Alias of `flatMap`.                                                                   |
-| `tap`          | instance method | Run an extra side effect with the result, keeping the result.                         |
+| Export         | Kind            | Summary                                                                                            |
+| -------------- | --------------- | -------------------------------------------------------------------------------------------------- |
+| `AsyncIO`      | class           | An asynchronous side effect, run only by `run()`.                                                  |
+| `AsyncIO.of`   | static method   | Lift a value into `AsyncIO`. Haskell's `pure`.                                                     |
+| `AsyncIO.from` | static method   | Wrap a promise-returning effect without running it.                                                |
+| `run`          | instance method | Run the effect and return a promise of its result. Never throws; every error rejects.              |
+| `map`          | instance method | Transform the result once it resolves. Haskell's `fmap`.                                           |
+| `flatMap`      | instance method | Deprecated: use `bind`; removed in 0.6.0. Chain a step that returns an `AsyncIO`. Haskell's `>>=`. |
+| `bind`         | instance method | Alias of `flatMap`.                                                                                |
+| `tap`          | instance method | Run an extra side effect with the result, keeping the result.                                      |
 
 ### State
 
-| Export         | Kind            | Summary                                                                     |
-| -------------- | --------------- | --------------------------------------------------------------------------- |
-| `State`        | class           | A computation over a state `S` that produces an `A`. Haskell's `State s a`. |
-| `State.return` | static method   | Lift a value, leaving the state unchanged. Haskell's `return`.              |
-| `State.of`     | static method   | Same as `State.return`. Haskell's `pure`.                                   |
-| `State.get`    | static method   | Produce the current state.                                                  |
-| `State.put`    | static method   | Replace the state.                                                          |
-| `State.modify` | static method   | Transform the state with `f`.                                               |
-| `State.gets`   | static method   | Produce a value projected from the state with `f`.                          |
-| `map`          | instance method | Transform the result. Haskell's `fmap`.                                     |
-| `flatMap`      | instance method | Chain a step that returns a `State`. Haskell's `>>=`.                       |
-| `bind`         | instance method | Alias of `flatMap`.                                                         |
-| `run`          | instance method | Run from `initial`, returning `[result, finalState]`. Haskell's `runState`. |
-| `eval`         | instance method | Run from `initial`, returning the result only. Haskell's `evalState`.       |
-| `exec`         | instance method | Run from `initial`, returning the final state only. Haskell's `execState`.  |
-| `toFunction`   | instance method | The underlying `(state) => [result, state]` function.                       |
+| Export         | Kind            | Summary                                                                                                      |
+| -------------- | --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `State`        | class           | A computation over a state `S` that produces an `A`. Haskell's `State s a`.                                  |
+| `State.return` | static method   | Deprecated: use `State.of`; removed in 0.6.0. Lift a value, leaving the state unchanged. Haskell's `return`. |
+| `State.of`     | static method   | Same as `State.return`. Haskell's `pure`.                                                                    |
+| `State.get`    | static method   | Produce the current state.                                                                                   |
+| `State.put`    | static method   | Replace the state.                                                                                           |
+| `State.modify` | static method   | Transform the state with `f`.                                                                                |
+| `State.gets`   | static method   | Produce a value projected from the state with `f`.                                                           |
+| `map`          | instance method | Transform the result. Haskell's `fmap`.                                                                      |
+| `flatMap`      | instance method | Deprecated: use `bind`; removed in 0.6.0. Chain a step that returns a `State`. Haskell's `>>=`.              |
+| `bind`         | instance method | Alias of `flatMap`.                                                                                          |
+| `run`          | instance method | Run from `initial`, returning `[result, finalState]`. Haskell's `runState`.                                  |
+| `eval`         | instance method | Run from `initial`, returning the result only. Haskell's `evalState`.                                        |
+| `exec`         | instance method | Run from `initial`, returning the final state only. Haskell's `execState`.                                   |
+| `toFunction`   | instance method | The underlying `(state) => [result, state]` function.                                                        |
 
 ### StateT
 
-| Export          | Kind            | Summary                                                                                       |
-| --------------- | --------------- | --------------------------------------------------------------------------------------------- |
-| `StateT`        | class           | `State` on top of another monad, given by its `of`. Haskell's `StateT s m a`.                 |
-| `StateT.of`     | static method   | Lift a value, leaving the state unchanged. Haskell's `pure`.                                  |
-| `StateT.lift`   | static method   | Bring a value of the wrapped monad into `StateT`, keeping the state. Haskell's `lift`.        |
-| `StateT.get`    | static method   | Produce the current state.                                                                    |
-| `StateT.put`    | static method   | Replace the state.                                                                            |
-| `StateT.modify` | static method   | Transform the state with `f`.                                                                 |
-| `StateT.gets`   | static method   | Produce a value projected from the state with `f`.                                            |
-| `map`           | instance method | Transform the result. Haskell's `fmap`.                                                       |
-| `flatMap`       | instance method | Chain a step that returns a `StateT`. Haskell's `>>=`.                                        |
-| `bind`          | instance method | Alias of `flatMap`.                                                                           |
-| `run`           | instance method | Run from `initial`: `Monad<[result, finalState]>`, cast by the caller. Haskell's `runStateT`. |
-| `eval`          | instance method | Run from `initial`: `Monad<result>`, cast by the caller. Haskell's `evalStateT`.              |
-| `exec`          | instance method | Run from `initial`: `Monad<finalState>`, cast by the caller. Haskell's `execStateT`.          |
+| Export          | Kind            | Summary                                                                                          |
+| --------------- | --------------- | ------------------------------------------------------------------------------------------------ |
+| `StateT`        | class           | `State` on top of another monad, given by its `of`. Haskell's `StateT s m a`.                    |
+| `StateT.of`     | static method   | Lift a value, leaving the state unchanged. Haskell's `pure`.                                     |
+| `StateT.lift`   | static method   | Bring a value of the wrapped monad into `StateT`, keeping the state. Haskell's `lift`.           |
+| `StateT.get`    | static method   | Produce the current state.                                                                       |
+| `StateT.put`    | static method   | Replace the state.                                                                               |
+| `StateT.modify` | static method   | Transform the state with `f`.                                                                    |
+| `StateT.gets`   | static method   | Produce a value projected from the state with `f`.                                               |
+| `map`           | instance method | Transform the result. Haskell's `fmap`.                                                          |
+| `flatMap`       | instance method | Deprecated: use `bind`; removed in 0.6.0. Chain a step that returns a `StateT`. Haskell's `>>=`. |
+| `bind`          | instance method | Alias of `flatMap`.                                                                              |
+| `run`           | instance method | Run from `initial`: `Monad<[result, finalState]>`, cast by the caller. Haskell's `runStateT`.    |
+| `eval`          | instance method | Run from `initial`: `Monad<result>`, cast by the caller. Haskell's `evalStateT`.                 |
+| `exec`          | instance method | Run from `initial`: `Monad<finalState>`, cast by the caller. Haskell's `execStateT`.             |
 
 ### Do
 

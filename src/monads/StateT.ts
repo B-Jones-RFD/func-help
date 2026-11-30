@@ -143,6 +143,8 @@ export class StateT<S, A> {
    * @typeParam B New value type
    * @param f - The next step, given this step's value.
    * @returns A StateT that runs this step, then the one `f` returns.
+   * @deprecated Use {@link bind} instead, which is the same
+   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
    */
   flatMap<B>(f: (a: A) => StateT<S, B>): StateT<S, B> {
     return new StateT(

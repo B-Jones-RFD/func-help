@@ -1,7 +1,7 @@
 {
   "name": "@b-jones-rfd/func-help",
   "version": "0.5.1",
-  "description": "Common project utilities and helpers",
+  "description": "Haskell-style functional helpers for TypeScript: Either, Except, IO, AsyncIO, State, StateT and do notation.",
   "private": false,
   "type": "module",
   "main": "./dist/index.js",
@@ -28,7 +28,17 @@
     "check:types-floor": "node node_modules/typescript-floor/bin/tsc -p tests/floor",
     "docs": "typedoc"
   },
-  "keywords": [],
+  "keywords": [
+    "functional",
+    "fp",
+    "monad",
+    "either",
+    "io",
+    "state",
+    "do-notation",
+    "haskell",
+    "typescript"
+  ],
   "author": "B-Jones-RFD",
   "license": "MIT",
   "devEngines": {
@@ -65,7 +75,7 @@
     "tsdown": "^0.23.7",
     "typedoc": "^0.28.20",
     "typescript": "^6.0.3",
-    "typescript-floor": "npm:typescript@~5.8.3",
+    "typescript-floor": "npm:typescript@~5.8.0",
     "unrun": "^0.3.1",
     "vite": "^8.4.0",
     "vitest": "5.1.2"

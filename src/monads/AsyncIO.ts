@@ -145,6 +145,8 @@ export class AsyncIO<A> implements Monad<A> {
    *   AsyncIO.from(() => Promise.resolve({ id, name: 'Ada' }))
    *
    * const user = await userId.flatMap(loadUser).run() // { id: 7, name: 'Ada' }
+   * @deprecated Use {@link AsyncIO.bind} instead, which is the same
+   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
    */
   flatMap<B>(f: (a: A) => AsyncIO<B>): AsyncIO<B> {
     return new AsyncIO(() => this.effect().then((a) => f(a).run()))

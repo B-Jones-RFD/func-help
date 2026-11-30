@@ -247,6 +247,8 @@ export class Except<A> implements Monad<A> {
    *   n % 2 === 0 ? Except.ok(n / 2) : Except.failed(new Error('odd'))
    * Except.ok(4).flatMap(half) // ok 2
    * Except.ok(3).flatMap(half) // failed: odd
+   * @deprecated Use {@link bind} instead, which is the same
+   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
    */
   flatMap<B>(f: (a: A) => Except<B>): Except<B> {
     return this.tag === 'failed'
