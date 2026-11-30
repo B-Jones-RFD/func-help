@@ -244,3 +244,59 @@ export const doRunYieldStar: Monad<number> = Do.run(ofIO, function* () {
   const a = yield* IO.of(1)
   return a + 1
 })
+
+// Error helpers and conversions. Equal checks the inferred types of mapLeft,
+// catchError and attempt exactly.
+const mapLeftInferred = either.mapLeft((l: string): Error => new Error(l))
+export const eitherMapLeftIsExact: Equal<
+  typeof mapLeftInferred,
+  Either<Error, number>
+> = true
+export const eitherMapLeft: Either<Error, number> = mapLeftInferred
+export const eitherBimap: Either<number, string> = either.bimap(
+  (l: string): number => l.length,
+  (r: number): string => String(r)
+)
+const catchErrorInferred = eitherLeft.catchError(
+  (l: string): Either<Error, number> => Either.left(new Error(l))
+)
+export const eitherCatchIsExact: Equal<
+  typeof catchErrorInferred,
+  Either<Error, number>
+> = true
+export const eitherCatch: Either<Error, number> = catchErrorInferred
+export const eitherTap: Either<string, number> = either.tap(
+  (r: number): void => {
+    void r
+  }
+)
+
+export const exceptMapError: Except<number> = exceptFailed.mapError(
+  (e: Error): Error => new Error(e.message)
+)
+export const exceptCatch: Except<number> = exceptFailed.catchError(
+  (): Except<number> => Except.ok(0)
+)
+export const exceptTap: Except<number> = except.tap((n: number): void => {
+  void n
+})
+export const exceptFromEither: Except<number> = Except.fromEither(
+  Either.right<number, Error>(1)
+)
+export const exceptToEither: Either<Error, number> = except.toEither()
+
+const ioAttemptInferred = io.attempt()
+export const ioAttemptIsExact: Equal<
+  typeof ioAttemptInferred,
+  IO<Except<number>>
+> = true
+export const ioAttempt: IO<Except<number>> = ioAttemptInferred
+
+export const asyncIOFromIO: AsyncIO<number> = AsyncIO.fromIO(io)
+export const asyncIOFromExcept: AsyncIO<number> = AsyncIO.fromExcept(except)
+const asyncIOAttemptInferred = asyncIO.attempt()
+export const asyncIOAttemptIsExact: Equal<
+  typeof asyncIOAttemptInferred,
+  AsyncIO<Except<number>>
+> = true
+export const asyncIOAttempt: AsyncIO<Except<number>> = asyncIOAttemptInferred

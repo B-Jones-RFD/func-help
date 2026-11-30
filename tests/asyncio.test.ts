@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
-import { AsyncIO } from '../src/index.js'
+import { AsyncIO, Except, IO } from '../src/index.js'
 import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const settle = (io: AsyncIO<number>) =>
@@ -83,6 +83,122 @@ describe('AsyncIO.from', () => {
     const io = AsyncIO.from<number>(() => Promise.reject(error))
 
     await expect(io.run()).rejects.toBe(error)
+  })
+})
+
+describe('AsyncIO.fromIO', () => {
+  it("resolves to the IO's value", async () => {
+    await expect(AsyncIO.fromIO(IO.of(7)).run()).resolves.toBe(7)
+  })
+
+  it('runs the IO on each run, not when built', async () => {
+    const effect = vi.fn(() => 1)
+    const io = AsyncIO.fromIO(IO.from(effect))
+    expect(effect).not.toHaveBeenCalled()
+    await io.run()
+    await io.run()
+    expect(effect).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects with what the IO throws, without throwing from run', async () => {
+    const error = new Error('io failed')
+    const io = AsyncIO.fromIO(
+      IO.from<number>(() => {
+        throw error
+      })
+    )
+    let pending: Promise<number> | undefined
+    expect(() => {
+      pending = io.run()
+    }).not.toThrow()
+    await expect(pending).rejects.toBe(error)
+  })
+})
+
+describe('AsyncIO.fromExcept', () => {
+  it('resolves to the ok value', async () => {
+    await expect(AsyncIO.fromExcept(Except.ok(4)).run()).resolves.toBe(4)
+  })
+
+  it("rejects with the failure's Error itself", async () => {
+    const error = new Error('bad')
+    await expect(
+      AsyncIO.fromExcept(Except.failed<number>(error)).run()
+    ).rejects.toBe(error)
+  })
+})
+
+describe('AsyncIO.attempt', () => {
+  type View = readonly ['failed', unknown] | readonly ['ok', number]
+  const view = (e: Except<number>) =>
+    e.fold<View>(
+      (err) => ['failed', err],
+      (a) => ['ok', a]
+    )
+  const error = new Error('boom')
+
+  it('gives ok holding the value when it resolves', async () => {
+    expect(view(await AsyncIO.of(3).attempt().run())).toStrictEqual(['ok', 3])
+  })
+
+  it('captures a rejection with an Error', async () => {
+    const io = AsyncIO.from<number>(() => Promise.reject(error)).attempt()
+    expect(view(await io.run())).toStrictEqual(['failed', error])
+  })
+
+  it('captures a synchronous throw from the effect', async () => {
+    const io = AsyncIO.from<number>(() => {
+      throw error
+    }).attempt()
+    expect(view(await io.run())).toStrictEqual(['failed', error])
+  })
+
+  it('captures a throw from a map function before it', async () => {
+    const io = AsyncIO.of(1)
+      .map((): number => {
+        throw error
+      })
+      .attempt()
+    expect(view(await io.run())).toStrictEqual(['failed', error])
+  })
+
+  it('wraps a non-Error rejection with the original as cause', async () => {
+    const result = await AsyncIO.from<number>(() => Promise.reject('boom'))
+      .attempt()
+      .run()
+    const caught = result.fold(
+      (e) => e,
+      () => undefined
+    )
+    expect(caught).toBeInstanceOf(Error)
+    expect(caught?.cause).toBe('boom')
+  })
+
+  it('captures a rejection with a value that cannot be turned into a string', async () => {
+    const thrown: unknown = Object.create(null)
+    const result = await AsyncIO.from<number>(() => Promise.reject(thrown))
+      .attempt()
+      .run()
+    expect(
+      result.fold(
+        (e) => e.cause,
+        () => undefined
+      )
+    ).toBe(thrown)
+  })
+
+  it('never rejects', async () => {
+    const io = AsyncIO.from<number>(() => Promise.reject(error)).attempt()
+    await expect(io.run()).resolves.toBeDefined()
+  })
+
+  it('runs nothing until run, and runs the effect again on each run', async () => {
+    const effect = vi.fn(async () => 1)
+    const io = AsyncIO.from(effect).attempt()
+    expect(effect).not.toHaveBeenCalled()
+    await io.run()
+    await io.run()
+    expect(effect).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -259,5 +375,25 @@ describe('AsyncIO.do', () => {
       throw boom
     })
     await expect(prog.run()).rejects.toBe(boom)
+  })
+})
+
+describe('AsyncIO.do with fromIO and fromExcept', () => {
+  it('binds the values of a lifted IO and a lifted Except', async () => {
+    const prog = AsyncIO.do(function* () {
+      const a = yield* AsyncIO.fromIO(IO.of(1))
+      const b = yield* AsyncIO.fromExcept(Except.ok(2))
+      return a + b
+    })
+    await expect(prog.run()).resolves.toBe(3)
+  })
+
+  it('rejects with the Error of a lifted failure', async () => {
+    const error = new Error('bad')
+    const prog = AsyncIO.do(function* () {
+      const a = yield* AsyncIO.fromExcept(Except.failed<number>(error))
+      return a + 1
+    })
+    await expect(prog.run()).rejects.toBe(error)
   })
 })

@@ -216,7 +216,141 @@ describe('Either.bind', () => {
   })
 })
 
+describe('Either.mapLeft', () => {
+  it('maps a Left', () => {
+    expect(
+      view(Either.left<string, number>('bad').mapLeft((m) => m.toUpperCase()))
+    ).toStrictEqual(['left', 'BAD'])
+  })
+
+  it('passes a Right through without calling f', () => {
+    const f = vi.fn((m: string) => m.toUpperCase())
+    expect(view(Either.right<number, string>(3).mapLeft(f))).toStrictEqual([
+      'right',
+      3,
+    ])
+    expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('Either.bimap', () => {
+  it('calls only onLeft on a Left', () => {
+    const onLeft = vi.fn((m: string) => m.length)
+    const onRight = vi.fn((n: number) => n * 2)
+    const result = Either.left<string, number>('bad').bimap(onLeft, onRight)
+    expect(
+      result.fold<readonly [string, number]>(
+        (l) => ['left', l],
+        (r) => ['right', r]
+      )
+    ).toStrictEqual(['left', 3])
+    expect(onRight).not.toHaveBeenCalled()
+  })
+
+  it('calls only onRight on a Right', () => {
+    const onLeft = vi.fn((m: string) => m.length)
+    const onRight = vi.fn((n: number) => n * 2)
+    const result = Either.right<number, string>(4).bimap(onLeft, onRight)
+    expect(
+      result.fold<readonly [string, number]>(
+        (l) => ['left', l],
+        (r) => ['right', r]
+      )
+    ).toStrictEqual(['right', 8])
+    expect(onLeft).not.toHaveBeenCalled()
+  })
+})
+
+describe('Either.catchError', () => {
+  it('passes a Right through without calling the handler', () => {
+    const handler = vi.fn(() => Either.right<number, string>(0))
+    expect(
+      view(Either.right<number, string>(5).catchError(handler))
+    ).toStrictEqual(['right', 5])
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('replaces a Left with the Right the handler returns', () => {
+    const handler = vi.fn((m: string) => Either.right<number, string>(m.length))
+    expect(
+      view(Either.left<string, number>('abc').catchError(handler))
+    ).toStrictEqual(['right', 3])
+    expect(handler).toHaveBeenCalledWith('abc')
+  })
+
+  it('replaces a Left with the Left the handler returns', () => {
+    expect(
+      view(
+        Either.left<string, number>('abc').catchError((m) =>
+          Either.left<string, number>(`${m}!`)
+        )
+      )
+    ).toStrictEqual(['left', 'abc!'])
+  })
+})
+
+describe('Either.tap', () => {
+  it('calls f with the Right value and keeps the value', () => {
+    const f = vi.fn()
+    expect(view(Either.right<number, string>(7).tap(f))).toStrictEqual([
+      'right',
+      7,
+    ])
+    expect(f).toHaveBeenCalledWith(7)
+  })
+
+  it('passes a Left through without calling f', () => {
+    const f = vi.fn()
+    expect(view(Either.left<string, number>('e').tap(f))).toStrictEqual([
+      'left',
+      'e',
+    ])
+    expect(f).not.toHaveBeenCalled()
+  })
+})
+
 describe('Either throw behaviour', () => {
+  it('tap lets a throw from f propagate from the call', () => {
+    const boom = new Error('boom')
+    expect(() =>
+      Either.right<number, string>(1).tap(() => {
+        throw boom
+      })
+    ).toThrow(boom)
+  })
+
+  it('mapLeft lets a throw from f propagate from the call', () => {
+    const boom = new Error('boom')
+    expect(() =>
+      Either.left<string, number>('e').mapLeft(() => {
+        throw boom
+      })
+    ).toThrow(boom)
+  })
+
+  it('bimap lets a throw from the function called propagate from the call', () => {
+    const boom = new Error('boom')
+    expect(() =>
+      Either.right<number, string>(1).bimap(
+        (m) => m,
+        () => {
+          throw boom
+        }
+      )
+    ).toThrow(boom)
+  })
+
+  it('catchError lets a throw from the handler propagate from the call', () => {
+    const boom = new Error('boom')
+    expect(() =>
+      Either.left<string, number>('e').catchError(
+        (): Either<string, number> => {
+          throw boom
+        }
+      )
+    ).toThrow(boom)
+  })
+
   it('map lets a throw from f propagate from the call', () => {
     const boom = new Error('boom')
     expect(() =>
@@ -296,5 +430,101 @@ describe('Either.do', () => {
         throw boom
       })
     ).toThrow(boom)
+  })
+})
+
+describe('Either failure-side laws', () => {
+  const str = fc.func<[string], string>(fc.string())
+  const num = fc.func<[number], number>(fc.integer())
+
+  it('mapLeft(id) is the identity', () => {
+    fc.assert(
+      fc.property(arbEither, (x) => {
+        expect(view(x.mapLeft((l) => l))).toStrictEqual(view(x))
+      })
+    )
+  })
+
+  it('mapLeft composes', () => {
+    fc.assert(
+      fc.property(arbEither, str, str, (x, f, g) => {
+        expect(view(x.mapLeft(f).mapLeft(g))).toStrictEqual(
+          view(x.mapLeft((l) => g(f(l))))
+        )
+      })
+    )
+  })
+
+  it('bimap(f, g) is mapLeft(f).map(g)', () => {
+    fc.assert(
+      fc.property(arbEither, str, num, (x, f, g) => {
+        expect(view(x.bimap(f, g))).toStrictEqual(view(x.mapLeft(f).map(g)))
+      })
+    )
+  })
+
+  it('tap with a no-op is the identity', () => {
+    fc.assert(
+      fc.property(arbEither, (x) => {
+        expect(view(x.tap(() => {}))).toStrictEqual(view(x))
+      })
+    )
+  })
+
+  it('catchError on a Left is the handler applied to it', () => {
+    fc.assert(
+      fc.property(
+        fc.string(),
+        fc.func<[string], Either<string, number>>(arbEither),
+        (e, h) => {
+          expect(
+            view(Either.left<string, number>(e).catchError(h))
+          ).toStrictEqual(view(h(e)))
+        }
+      )
+    )
+  })
+
+  it('catchError on a Right is the Right', () => {
+    fc.assert(
+      fc.property(
+        fc.integer(),
+        fc.func<[string], Either<string, number>>(arbEither),
+        (a, h) => {
+          expect(
+            view(Either.right<number, string>(a).catchError(h))
+          ).toStrictEqual(['right', a])
+        }
+      )
+    )
+  })
+})
+
+describe('Either.do with the failure-side helpers', () => {
+  const parsePort = (s: string): Either<string, number> =>
+    /^\d+$/.test(s) ? Either.right(Number(s)) : Either.left(`bad port '${s}'`)
+
+  const address = (port: string) =>
+    Either.do(function* () {
+      const p = yield* parsePort(port).mapLeft((m) => new Error(m))
+      return `localhost:${p}`
+    })
+
+  it('binds the Right of a mapLeft result', () => {
+    expect(
+      address('80').fold(
+        (e) => e.message,
+        (a) => a
+      )
+    ).toBe('localhost:80')
+  })
+
+  it('stops at the mapped Left', () => {
+    const result = address('x').fold<Error | undefined>(
+      (e) => e,
+      () => undefined
+    )
+    expect(result).toBeInstanceOf(Error)
+    expect(result?.message).toBe("bad port 'x'")
   })
 })

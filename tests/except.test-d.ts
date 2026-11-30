@@ -62,6 +62,27 @@ describe('Except constructors', () => {
     ).toEqualTypeOf<Except<string>>()
   })
 
+  it('should type fromEither as Except of the Right type', () => {
+    expectTypeOf(
+      Except.fromEither(Either.right<number, Error>(1))
+    ).toEqualTypeOf<Except<number>>()
+  })
+
+  it('should accept an Error subtype or never as the Left in fromEither', () => {
+    expectTypeOf(
+      Except.fromEither(Either.left<TypeError, number>(new TypeError('x')))
+    ).toEqualTypeOf<Except<number>>()
+    expectTypeOf(Except.fromEither(Either.of(1))).toEqualTypeOf<
+      Except<number>
+    >()
+  })
+
+  it('should reject fromEither of a non-Error Left', () => {
+    const either = Either.left<string, number>('bad')
+    // @ts-expect-error the Left must be an Error
+    Except.fromEither(either)
+  })
+
   it('should require onError in tryCatch to return an Error', () => {
     Except.tryCatch(
       () => 1,
@@ -108,6 +129,29 @@ describe('Except operations', () => {
   it('should return boolean from isError and isOk', () => {
     expectTypeOf(value.isError()).toEqualTypeOf<boolean>()
     expectTypeOf(value.isOk()).toEqualTypeOf<boolean>()
+  })
+
+  it('should keep the Except type through tap, mapError and catchError', () => {
+    expectTypeOf(value.tap(() => {})).toEqualTypeOf<Except<number>>()
+    expectTypeOf(value.mapError((e) => e)).toEqualTypeOf<Except<number>>()
+    expectTypeOf(value.catchError(() => Except.ok(0))).toEqualTypeOf<
+      Except<number>
+    >()
+  })
+
+  it('should require mapError to return an Error', () => {
+    // @ts-expect-error mapError must return an Error
+    value.mapError(() => 'not an error')
+  })
+
+  it('should reject a catchError handler that changes the value type', () => {
+    const handler = () => Except.ok('zero')
+    // @ts-expect-error the handler must keep the value type (number)
+    value.catchError(handler)
+  })
+
+  it('should type toEither as Either<Error, A>', () => {
+    expectTypeOf(value.toEither()).toEqualTypeOf<Either<Error, number>>()
   })
 })
 

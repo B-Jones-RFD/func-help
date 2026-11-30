@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { AsyncIO, IO } from '../src/index.js'
+import { AsyncIO, Except, IO } from '../src/index.js'
 
 describe('AsyncIO types', () => {
   it('should type of as an AsyncIO of the value', () => {
@@ -27,6 +27,19 @@ describe('AsyncIO types', () => {
     >()
   })
 
+  it('should type fromIO and fromExcept as an AsyncIO of the value', () => {
+    expectTypeOf(AsyncIO.fromIO(IO.of(1))).toEqualTypeOf<AsyncIO<number>>()
+    expectTypeOf(AsyncIO.fromExcept(Except.ok(1))).toEqualTypeOf<
+      AsyncIO<number>
+    >()
+  })
+
+  it('should type attempt as an AsyncIO of an Except', () => {
+    expectTypeOf(AsyncIO.of(1).attempt()).toEqualTypeOf<
+      AsyncIO<Except<number>>
+    >()
+  })
+
   it('should type run as a promise of the value', () => {
     expectTypeOf(AsyncIO.of(1).run).returns.toEqualTypeOf<Promise<number>>()
   })
@@ -51,5 +64,18 @@ describe('AsyncIO.do', () => {
     }
     // @ts-expect-error an AsyncIO.do block may only yield AsyncIOs
     AsyncIO.do(mixed)
+  })
+})
+
+describe('AsyncIO.do with fromIO and fromExcept', () => {
+  it('binds the values of a lifted IO and a lifted Except', () => {
+    const prog = AsyncIO.do(function* () {
+      const a = yield* AsyncIO.fromIO(IO.of(1))
+      expectTypeOf(a).toEqualTypeOf<number>()
+      const b = yield* AsyncIO.fromExcept(Except.ok('x'))
+      expectTypeOf(b).toEqualTypeOf<string>()
+      return `${a}${b}`
+    })
+    expectTypeOf(prog).toEqualTypeOf<AsyncIO<string>>()
   })
 })

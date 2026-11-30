@@ -1,6 +1,6 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fc from 'fast-check'
-import { type Unit, IO } from '../src/index.js'
+import { type Unit, type Except, IO } from '../src/index.js'
 import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 describe('IO', () => {
@@ -214,6 +214,89 @@ describe('IO.tap', () => {
   })
 })
 
+describe('IO.attempt', () => {
+  const error = new Error('boom')
+  const throwing = (): never => {
+    throw error
+  }
+  type View = readonly ['failed', unknown] | readonly ['ok', number]
+  const view = (e: Except<number>) =>
+    e.fold<View>(
+      (err) => ['failed', err],
+      (a) => ['ok', a]
+    )
+
+  it('gives ok holding the value when nothing throws', () => {
+    expect(view(IO.of(3).attempt().run())).toStrictEqual(['ok', 3])
+  })
+
+  it('captures a throw from the effect', () => {
+    const io = IO.from<number>(throwing).attempt()
+    expect(() => io.run()).not.toThrow()
+    expect(view(io.run())).toStrictEqual(['failed', error])
+  })
+
+  it('captures a throw from a map function', () => {
+    const io = IO.of(1).map<number>(throwing).attempt()
+    expect(view(io.run())).toStrictEqual(['failed', error])
+  })
+
+  it('captures a throw from a bind step', () => {
+    const io = IO.of(1)
+      .bind((): IO<number> => throwing())
+      .attempt()
+    expect(view(io.run())).toStrictEqual(['failed', error])
+  })
+
+  it('captures a throw from a tap side effect', () => {
+    const io = IO.of(1).tap(throwing).attempt()
+    expect(view(io.run())).toStrictEqual(['failed', error])
+  })
+
+  it('wraps a thrown non-Error with the original as cause', () => {
+    const result = IO.from<number>(() => {
+      throw 'boom'
+    })
+      .attempt()
+      .run()
+    const caught = result.fold(
+      (e) => e,
+      () => undefined
+    )
+    expect(caught).toBeInstanceOf(Error)
+    expect(caught?.cause).toBe('boom')
+  })
+
+  it('captures a thrown value that cannot be turned into a string', () => {
+    const thrown: unknown = Object.create(null)
+    const result = IO.from<number>(() => {
+      throw thrown
+    })
+      .attempt()
+      .run()
+    expect(
+      result.fold(
+        (e) => e.cause,
+        () => undefined
+      )
+    ).toBe(thrown)
+  })
+
+  it('runs nothing until run, and runs the effect again on each run', () => {
+    const effect = vi.fn(() => 1)
+    const io = IO.from(effect).attempt()
+    expect(effect).not.toHaveBeenCalled()
+    io.run()
+    io.run()
+    expect(effect).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not capture a throw from a function chained after it', () => {
+    const io = IO.of(1).attempt().map(throwing)
+    expect(() => io.run()).toThrow(error)
+  })
+})
+
 describe('IO throws', () => {
   const error = new Error('boom')
   const throwing = (): never => {
@@ -281,5 +364,23 @@ describe('IO.do', () => {
       throw boom
     })
     expect(() => prog.run()).toThrow(boom)
+  })
+})
+
+describe('IO.do with attempt', () => {
+  it('binds the Except that attempt produces, and keeps a throw inside run', () => {
+    const boom = new Error('boom')
+    const failing = IO.from((): number => {
+      throw boom
+    })
+    const prog = IO.do(function* () {
+      const result = yield* failing.attempt()
+      return result.fold(
+        (e) => e.message,
+        (n) => String(n)
+      )
+    })
+    expect(() => prog.run()).not.toThrow()
+    expect(prog.run()).toBe('boom')
   })
 })

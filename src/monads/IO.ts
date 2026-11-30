@@ -7,6 +7,7 @@
 
 import type { Monad } from '../types.js'
 import { Do } from '../utils/Do.js'
+import { Except } from './Except.js'
 
 /**
  * A synchronous side effect that has not run yet.
@@ -196,6 +197,42 @@ export class IO<A> implements Monad<A> {
       sideEffect(val)
       return val
     })
+  }
+
+  /**
+   * Capture a throw as data: an `IO` that runs this one and produces an
+   * `Except`, ok holding the value or failed holding what was thrown.
+   *
+   * A throw anywhere in the chain built before `attempt` (the effect, a `map`
+   * or `tap` function, a `bind` step) becomes a failed `Except`, so `run()` of
+   * the result never throws. A non-Error throw is wrapped as
+   * `Except.tryCatch` wraps it, with the original as `cause`. A function
+   * chained after `attempt` throws from `run()` as usual. A promise the IO
+   * produces is not awaited, so `attempt` does not capture a rejection from
+   * `IO.fromPromise`; use `AsyncIO#attempt` for that.
+   *
+   * This is Haskell's `try` (Control.Exception), renamed because `try` reads as
+   * the statement.
+   *
+   * @returns An `IO` that produces ok holding this IO's value, or failed
+   *   holding the error it threw.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const readConfig = IO.from((): string => {
+   *   throw new Error('no config file')
+   * })
+   *
+   * const message: string = readConfig
+   *   .attempt()
+   *   .run()
+   *   .fold(
+   *     (e) => `failed: ${e.message}`,
+   *     (text) => text
+   *   ) // 'failed: no config file'
+   */
+  attempt(): IO<Except<A>> {
+    return new IO(() => Except.tryCatch(() => this.run()))
   }
 
   /* -----------------------------------------------------------------------

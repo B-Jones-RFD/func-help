@@ -7,6 +7,9 @@
 
 import type { Monad } from '../types.js'
 import { Do } from '../utils/Do.js'
+import { toError } from '../utils/toError.js'
+import { Except } from './Except.js'
+import type { IO } from './IO.js'
 
 /**
  * A lazy, composable description of an async side effect that runs only when
@@ -82,6 +85,63 @@ export class AsyncIO<A> implements Monad<A> {
    */
   static from<A>(effect: () => Promise<A>): AsyncIO<A> {
     return new AsyncIO(effect)
+  }
+
+  /**
+   * Lift an `IO` into `AsyncIO`. The IO runs each time the `AsyncIO` runs,
+   * not when it is built.
+   *
+   * If the IO throws, the promise `run()` returns rejects with that error.
+   * If the IO produces a promise, it is awaited, as `AsyncIO.of` awaits one;
+   * the type still says `AsyncIO<Promise<…>>`, so lift an `IO<Promise<A>>`
+   * with `AsyncIO.from(() => io.run())` instead.
+   *
+   * This is Haskell's `liftIO`, named after the package's `from*`
+   * constructors.
+   *
+   * @typeParam A - The value the IO produces.
+   * @param io - The `IO` to run inside this one.
+   * @returns An `AsyncIO` that runs `io` and resolves to its value.
+   * @example
+   * import { AsyncIO, IO } from '@b-jones-rfd/func-help'
+   *
+   * const port = IO.from(() => 8080)
+   * const n: number = await AsyncIO.fromIO(port).run() // 8080
+   */
+  static fromIO<A>(io: IO<A>): AsyncIO<A> {
+    return new AsyncIO(() => Promise.resolve(io.run()))
+  }
+
+  /**
+   * Lift an `Except` into `AsyncIO`: ok resolves to the value, and a failure
+   * rejects with its `Error` itself.
+   *
+   * Nothing in it calls caller code, so it never throws. If the ok value is a
+   * promise, it is awaited, as `AsyncIO.of` awaits one.
+   *
+   * This is Haskell's `liftEither` (MonadError), named after the package's
+   * `from*` constructors. There is no `fromEither`, because a Left need not
+   * be an `Error`: `mapLeft` it to an `Error`, then `Except.fromEither`, then
+   * `fromExcept`.
+   *
+   * @typeParam A - The ok value type.
+   * @param except - The `Except` to lift.
+   * @returns An `AsyncIO` that resolves to the ok value, or rejects with the
+   *   error.
+   * @example
+   * import { AsyncIO, Except } from '@b-jones-rfd/func-help'
+   *
+   * const parsed = Except.ok(80)
+   * const n: number = await AsyncIO.fromExcept(parsed).run() // 80
+   * // AsyncIO.fromExcept(Except.failed(new Error('bad'))).run() rejects with that Error
+   */
+  static fromExcept<A>(except: Except<A>): AsyncIO<A> {
+    return new AsyncIO(() =>
+      except.fold<Promise<A>>(
+        (e) => Promise.reject(e),
+        (a) => Promise.resolve(a)
+      )
+    )
   }
 
   /* -----------------------------------------------------------------------
@@ -170,6 +230,43 @@ export class AsyncIO<A> implements Monad<A> {
         sideEffect(a)
         return a
       })
+    )
+  }
+
+  /**
+   * Capture a rejection as data: an `AsyncIO` that runs this one and resolves
+   * to an `Except`, ok holding the value or failed holding the error.
+   *
+   * A rejection or a synchronous throw anywhere in the chain built before
+   * `attempt` becomes a failed `Except`, so the promise `run()` returns for
+   * the result never rejects. A non-Error is wrapped as `Except.tryCatch`
+   * wraps it, with the original as `cause`. A function chained after `attempt`
+   * rejects `run()` as usual.
+   *
+   * This is Haskell's `try` (Control.Exception), renamed because `try` reads as
+   * the statement.
+   *
+   * @returns An `AsyncIO` that resolves to ok holding this one's value, or
+   *   failed holding the error it rejected with.
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const fetchUser = AsyncIO.from(
+   *   (): Promise<string> => Promise.reject(new Error('offline'))
+   * )
+   *
+   * const result = await fetchUser.attempt().run()
+   * const message = result.fold(
+   *   (e) => `failed: ${e.message}`,
+   *   (name) => name
+   * ) // 'failed: offline'
+   */
+  attempt(): AsyncIO<Except<A>> {
+    return new AsyncIO(() =>
+      this.run().then(
+        (a) => Except.ok(a),
+        (e: unknown) => Except.failed<A>(toError(e))
+      )
     )
   }
 

@@ -75,6 +75,41 @@ describe('Either operations', () => {
     })
     expectTypeOf(result).toEqualTypeOf<number | string>()
   })
+
+  it('should type tap as the same Either', () => {
+    expectTypeOf(e.tap(() => {})).toEqualTypeOf<Either<string, number>>()
+  })
+})
+
+describe('Either failure side', () => {
+  const e = Either.right<number, string>(1)
+
+  it('should type mapLeft with the new Left type', () => {
+    expectTypeOf(e.mapLeft((l) => l.length)).toEqualTypeOf<
+      Either<number, number>
+    >()
+  })
+
+  it('should type bimap with both new types', () => {
+    expectTypeOf(
+      e.bimap(
+        (l) => new Error(l),
+        (r) => r > 0
+      )
+    ).toEqualTypeOf<Either<Error, boolean>>()
+  })
+
+  it('should type catchError with the Left type the handler returns', () => {
+    expectTypeOf(
+      e.catchError((l) => Either.left<Error, number>(new Error(l)))
+    ).toEqualTypeOf<Either<Error, number>>()
+  })
+
+  it('should reject a catchError handler that changes the Right type', () => {
+    const handler = () => Either.right<string, string>('x')
+    // @ts-expect-error the handler must keep the Right type (number)
+    e.catchError(handler)
+  })
 })
 
 describe('Either.do', () => {
@@ -120,5 +155,18 @@ describe('Either.do', () => {
       expectTypeOf(n).toEqualTypeOf<unknown>()
       return n
     })
+  })
+})
+
+describe('Either.do with the failure-side helpers', () => {
+  it('binds the Right of mapLeft and takes its Left type', () => {
+    const parsePort = (s: string): Either<string, number> =>
+      Either.right(Number(s))
+    const result = Either.do(function* () {
+      const p = yield* parsePort('80').mapLeft((m) => new Error(m))
+      expectTypeOf(p).toEqualTypeOf<number>()
+      return String(p)
+    })
+    expectTypeOf(result).toEqualTypeOf<Either<Error, string>>()
   })
 })

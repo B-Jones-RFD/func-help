@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { AsyncIO, IO } from '../src/index.js'
+import { AsyncIO, type Except, IO } from '../src/index.js'
 
 describe('IO types', () => {
   it('should type of by its value', () => {
@@ -50,6 +50,10 @@ describe('IO types', () => {
   it('should type run as the value type', () => {
     expectTypeOf(IO.of(1).run()).toEqualTypeOf<number>()
   })
+
+  it('should type attempt as an IO of an Except', () => {
+    expectTypeOf(IO.of(1).attempt()).toEqualTypeOf<IO<Except<number>>>()
+  })
 })
 
 describe('IO.do', () => {
@@ -79,5 +83,16 @@ describe('IO.do', () => {
       expectTypeOf(n).toEqualTypeOf<unknown>()
       return n
     })
+  })
+})
+
+describe('IO.do with attempt', () => {
+  it('binds the Except that attempt produces', () => {
+    const prog = IO.do(function* () {
+      const result = yield* IO.of(1).attempt()
+      expectTypeOf(result).toEqualTypeOf<Except<number>>()
+      return result
+    })
+    expectTypeOf(prog).toEqualTypeOf<IO<Except<number>>>()
   })
 })

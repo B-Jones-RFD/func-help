@@ -8,6 +8,8 @@
 
 import type { Monad } from '../types.js'
 import { Do } from '../utils/Do.js'
+import { Either } from './Either.js'
+import { toError } from '../utils/toError.js'
 
 /**
  * A value that is either failed, holding an `Error`, or ok, holding an `A`.
@@ -137,7 +139,8 @@ export class Except<A> implements Monad<A> {
    *
    * This is the bridge from throwing code; no other member captures throws.
    * Without `onError`, a thrown value that is not an Error is wrapped in one,
-   * with the original kept as its `cause`.
+   * with the original kept as its `cause`; if the value can't be turned into
+   * a string, the message is `'Non-Error value thrown'`.
    * Only a throw from `effect` is captured; if `onError` throws, the error
    * propagates from this call.
    *
@@ -162,16 +165,39 @@ export class Except<A> implements Monad<A> {
     try {
       return Except.ok(effect())
     } catch (e) {
-      // A thrown value need not be an Error; wrap it so the failure branch
-      // always holds one, and keep the original as the cause.
-      return Except.failed(
-        onError
-          ? onError(e)
-          : e instanceof Error
-            ? e
-            : new Error(String(e), { cause: e })
-      )
+      // A thrown value need not be an Error; toError wraps it so the failure
+      // branch always holds one, and keeps the original as the cause.
+      return Except.failed(onError ? onError(e) : toError(e))
     }
+  }
+
+  /**
+   * Turn an `Either` whose Left is an `Error` into an `Except`: a Right
+   * becomes ok, a Left becomes a failure holding the same `Error`.
+   *
+   * This is Haskell's `except`, named after the package's `from*`
+   * constructors. Any Left type that is an `Error` (or a subclass) is
+   * accepted; for another Left, `mapLeft` it to an `Error` first. Nothing in
+   * it calls caller code, so it never throws.
+   *
+   * @typeParam A - The Right (ok) value type.
+   * @param either - The `Either` to convert.
+   * @returns Ok holding the Right value, or failed holding the Left `Error`.
+   * @example
+   * import { Either, Except } from '@b-jones-rfd/func-help'
+   *
+   * const parsePort = (s: string): Either<string, number> =>
+   *   /^\d+$/.test(s) ? Either.right(Number(s)) : Either.left(`bad port '${s}'`)
+   *
+   * Except.fromEither(parsePort('80').mapLeft((m) => new Error(m))) // ok 80
+   * Except.fromEither(parsePort('x').mapLeft((m) => new Error(m)))
+   * // failed: bad port 'x'
+   */
+  static fromEither<A>(either: Either<Error, A>): Except<A> {
+    return either.fold<Except<A>>(
+      (e) => Except.failed(e),
+      (a) => Except.ok(a)
+    )
   }
 
   /* -----------------------------------------------------------------------
@@ -257,6 +283,80 @@ export class Except<A> implements Monad<A> {
       : f(this.value as A)
   }
 
+  /**
+   * Run a side effect with the ok value, keeping this `Except` as it is; a
+   * failure passes through without calling `f`.
+   *
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * failure.
+   *
+   * Haskell has no counterpart; the name matches `IO#tap` and `AsyncIO#tap`.
+   *
+   * @param f - The side effect, given the ok value; its return is ignored.
+   * @returns This `Except`.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * const seen: number[] = []
+   * Except.ok(7).tap((n) => {
+   *   seen.push(n)
+   * }) // ok 7, and seen is [7]
+   */
+  tap(f: (a: A) => void): Except<A> {
+    if (this.tag === 'ok') f(this.value as A)
+    return this
+  }
+
+  /* -----------------------------------------------------------------------
+   * Failure side
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Apply `f` to the error; an ok value passes through unchanged.
+   *
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * failure.
+   *
+   * This is Haskell's `withExcept`, renamed to match `Either#mapLeft`. `f`
+   * must return an `Error`, because an `Except` always fails with one; to
+   * leave `Error` behind, use `toEither().mapLeft(…)`.
+   *
+   * @param f - The function to apply to the error.
+   * @returns Failed holding `f(error)`, or this ok value.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * Except.failed<number>(new Error('timeout')).mapError(
+   *   (e) => new Error(`loading config: ${e.message}`, { cause: e })
+   * ) // failed: loading config: timeout
+   */
+  mapError(f: (e: Error) => Error): Except<A> {
+    return this.tag === 'failed' ? Except.failed(f(this.value as Error)) : this
+  }
+
+  /**
+   * Recover from a failure: `handler` gets the error and its `Except` replaces
+   * this one. An ok value passes through without calling `handler`.
+   *
+   * If `handler` throws, the error propagates from this call; it is not
+   * captured as a failure.
+   *
+   * This is Haskell's `catchError` (MonadError). The handler must keep the
+   * value type: it returns `Except<A>`.
+   *
+   * @param handler - Given the error, returns the `Except` to use instead.
+   * @returns The `Except` `handler` returns, or this ok value.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * Except.failed<number>(new Error('no port')).catchError(() =>
+   *   Except.ok(8080)
+   * ) // ok 8080
+   */
+  catchError(handler: (e: Error) => Except<A>): Except<A> {
+    return this.tag === 'failed' ? handler(this.value as Error) : this
+  }
+
   /* -----------------------------------------------------------------------
    * Extractors
    * -------------------------------------------------------------------- */
@@ -331,6 +431,29 @@ export class Except<A> implements Monad<A> {
     return this.tag === 'failed'
       ? fallback(this.value as Error)
       : (this.value as A)
+  }
+
+  /**
+   * Turn this `Except` into an `Either`: ok becomes a Right, a failure
+   * becomes a Left holding the same `Error`.
+   *
+   * This is Haskell's `runExcept`. From there `mapLeft` can change the error
+   * type, which `mapError` can't. Nothing in it calls caller code, so it never
+   * throws.
+   *
+   * @returns A Right holding the ok value, or a Left holding the error.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * Except.failed<number>(new Error('bad'))
+   *   .toEither()
+   *   .mapLeft((e) => e.message) // Left('bad')
+   */
+  toEither(): Either<Error, A> {
+    return this.fold<Either<Error, A>>(
+      (e) => Either.left(e),
+      (a) => Either.right(a)
+    )
   }
 
   /* -----------------------------------------------------------------------

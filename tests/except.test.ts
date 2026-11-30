@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
-import { Except } from '../src/index.js'
+import { Either, Except } from '../src/index.js'
 import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const arbExcept: fc.Arbitrary<Except<number>> = fc.oneof(
@@ -62,6 +62,39 @@ describe('Except branch', () => {
     expect(
       result.fold(
         (e) => e,
+        () => undefined
+      )
+    ).toBe(thrown)
+  })
+
+  it('captures a thrown value that cannot be turned into a string', () => {
+    const thrown: unknown = Object.create(null)
+    const result = Except.tryCatch<number>(() => {
+      throw thrown
+    })
+
+    const error = result.fold(
+      (e) => e,
+      () => undefined
+    )
+    expect(error).toBeInstanceOf(Error)
+    expect(error?.message).toBe('Non-Error value thrown')
+    expect(error?.cause).toBe(thrown)
+  })
+
+  it('captures a thrown value whose toString throws', () => {
+    const thrown = {
+      toString(): string {
+        throw new Error('no string')
+      },
+    }
+    const result = Except.tryCatch<number>(() => {
+      throw thrown
+    })
+
+    expect(
+      result.fold(
+        (e) => e.cause,
         () => undefined
       )
     ).toBe(thrown)
@@ -245,10 +278,127 @@ describe('Except.bind', () => {
   })
 })
 
+describe('Except.mapError', () => {
+  it('maps a failure', () => {
+    const failure = Except.failed<number>(new Error('bad'))
+    expect(
+      view(failure.mapError((e) => new Error(`${e.message}!`)))
+    ).toStrictEqual(['failed', 'bad!'])
+  })
+
+  it('passes a success through without calling f', () => {
+    const f = vi.fn((e: Error) => e)
+    expect(view(Except.ok(3).mapError(f))).toStrictEqual(['ok', 3])
+    expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('Except.catchError', () => {
+  it('passes a success through without calling the handler', () => {
+    const handler = vi.fn(() => Except.ok(0))
+    expect(view(Except.ok(5).catchError(handler))).toStrictEqual(['ok', 5])
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('replaces a failure with the success the handler returns', () => {
+    const error = new Error('bad')
+    const handler = vi.fn((e: Error) => Except.ok(e.message.length))
+    expect(
+      view(Except.failed<number>(error).catchError(handler))
+    ).toStrictEqual(['ok', 3])
+    expect(handler).toHaveBeenCalledWith(error)
+  })
+
+  it('replaces a failure with the failure the handler returns', () => {
+    expect(
+      view(
+        Except.failed<number>(new Error('bad')).catchError((e) =>
+          Except.failed(new Error(`${e.message}!`))
+        )
+      )
+    ).toStrictEqual(['failed', 'bad!'])
+  })
+})
+
+describe('Except.tap', () => {
+  it('calls f with the value and keeps the value', () => {
+    const f = vi.fn()
+    expect(view(Except.ok(7).tap(f))).toStrictEqual(['ok', 7])
+    expect(f).toHaveBeenCalledWith(7)
+  })
+
+  it('passes a failure through without calling f', () => {
+    const f = vi.fn()
+    expect(view(Except.failed<number>(new Error('bad')).tap(f))).toStrictEqual([
+      'failed',
+      'bad',
+    ])
+    expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('Except.fromEither', () => {
+  it('turns a Right into a success', () => {
+    expect(
+      view(Except.fromEither(Either.right<number, Error>(4)))
+    ).toStrictEqual(['ok', 4])
+  })
+
+  it('turns a Left into a failure holding the same Error', () => {
+    const error = new TypeError('bad')
+    const result = Except.fromEither(Either.left<TypeError, number>(error))
+    expect(
+      result.fold(
+        (e) => e,
+        () => undefined
+      )
+    ).toBe(error)
+  })
+})
+
+describe('Except.toEither', () => {
+  it('turns a success into a Right', () => {
+    expect(
+      Except.ok(4)
+        .toEither()
+        .fold<number | undefined>(
+          () => undefined,
+          (n) => n
+        )
+    ).toBe(4)
+  })
+
+  it('turns a failure into a Left holding the same Error', () => {
+    const error = new Error('bad')
+    expect(
+      Except.failed<number>(error)
+        .toEither()
+        .fold(
+          (e) => e,
+          () => undefined
+        )
+    ).toBe(error)
+  })
+})
+
 describe('Except throw behaviour', () => {
   const boom = (): never => {
     throw new Error('boom')
   }
+
+  it('should propagate a throw from f in tap', () => {
+    expect(() => Except.ok(1).tap(boom)).toThrow('boom')
+  })
+
+  it('should propagate a throw from f in mapError', () => {
+    expect(() => Except.failed(new Error('bad')).mapError(boom)).toThrow('boom')
+  })
+
+  it('should propagate a throw from the handler in catchError', () => {
+    expect(() =>
+      Except.failed<number>(new Error('bad')).catchError(boom)
+    ).toThrow('boom')
+  })
 
   it('should propagate a throw from f in map', () => {
     expect(() => Except.ok(1).map(boom)).toThrow('boom')
@@ -359,5 +509,72 @@ describe('Except.do', () => {
         throw boom
       })
     ).toThrow(boom)
+  })
+})
+
+describe('Except failure-side laws', () => {
+  const arbHandler = fc.func<[Error], Except<number>>(arbExcept)
+  const arbEitherError: fc.Arbitrary<Either<Error, number>> = fc.oneof(
+    fc.integer().map((n) => Either.right<number, Error>(n)),
+    fc.string().map((s) => Either.left<Error, number>(new Error(s)))
+  )
+  type EitherView = readonly ['left', string] | readonly ['right', number]
+  const viewEither = (e: Either<Error, number>) =>
+    e.fold<EitherView>(
+      (err) => ['left', err.message],
+      (a) => ['right', a]
+    )
+
+  it('mapError(id) is the identity', () => {
+    fc.assert(
+      fc.property(arbExcept, (x) => {
+        expect(view(x.mapError((e) => e))).toStrictEqual(view(x))
+      })
+    )
+  })
+
+  it('tap with a no-op is the identity', () => {
+    fc.assert(
+      fc.property(arbExcept, (x) => {
+        expect(view(x.tap(() => {}))).toStrictEqual(view(x))
+      })
+    )
+  })
+
+  it('catchError on a failure is the handler applied to the error', () => {
+    fc.assert(
+      fc.property(fc.string(), arbHandler, (message, h) => {
+        const error = new Error(message)
+        expect(view(Except.failed<number>(error).catchError(h))).toStrictEqual(
+          view(h(error))
+        )
+      })
+    )
+  })
+
+  it('catchError on a success is the success', () => {
+    fc.assert(
+      fc.property(fc.integer(), arbHandler, (a, h) => {
+        expect(view(Except.ok(a).catchError(h))).toStrictEqual(['ok', a])
+      })
+    )
+  })
+
+  it('fromEither(x.toEither()) is x', () => {
+    fc.assert(
+      fc.property(arbExcept, (x) => {
+        expect(view(Except.fromEither(x.toEither()))).toStrictEqual(view(x))
+      })
+    )
+  })
+
+  it('fromEither(e).toEither() is e', () => {
+    fc.assert(
+      fc.property(arbEitherError, (e) => {
+        expect(viewEither(Except.fromEither(e).toEither())).toStrictEqual(
+          viewEither(e)
+        )
+      })
+    )
   })
 })

@@ -286,6 +286,117 @@ export class Either<L, R> implements Monad<R> {
       : (this as unknown as Either<L, B>)
   }
 
+  /**
+   * Run a side effect with the Right value, keeping this Either as it is; a
+   * Left passes through without calling `f`.
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * Left.
+   *
+   * Haskell has no counterpart; the name matches `IO#tap` and `AsyncIO#tap`.
+   *
+   * @param f - The side effect, given the Right value; its return is ignored.
+   * @returns This Either.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const seen: number[] = []
+   * Either.right<number, string>(7).tap((n) => {
+   *   seen.push(n)
+   * }) // Right(7), and seen is [7]
+   */
+  tap(f: (r: R) => void): Either<L, R> {
+    if (this.isRight()) f(this.value as R)
+    return this
+  }
+
+  /* -----------------------------------------------------------------------
+   * Failure side
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Apply `f` to the Left value; a Right passes through unchanged.
+   * If `f` throws, the error propagates from this call; it is not captured as a
+   * Left.
+   *
+   * This is Haskell's `first` (Data.Bifunctor), renamed because `first` doesn't
+   * say which side it maps.
+   *
+   * @typeParam L2 - The new Left type.
+   * @param f - The function to apply to the Left value.
+   * @returns A Left holding `f(value)`, or this Right.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.left<string, number>('bad port').mapLeft((m) => new Error(m))
+   * // Left(Error('bad port'))
+   * Either.right<number, string>(80).mapLeft((m) => new Error(m)) // Right(80)
+   */
+  mapLeft<L2>(f: (l: L) => L2): Either<L2, R> {
+    return this.isLeft()
+      ? Either.left(f(this.value as L))
+      : (this as unknown as Either<L2, R>)
+  }
+
+  /**
+   * Map both sides at once: `onLeft` for a Left, `onRight` for a Right. Only
+   * the function for this side is called.
+   * If the function called throws, the error propagates from this call; it is
+   * not captured as a Left.
+   *
+   * This is Haskell's `bimap` (Data.Bifunctor). `x.bimap(f, g)` is
+   * `x.mapLeft(f).map(g)`.
+   *
+   * @typeParam L2 - The new Left type.
+   * @typeParam R2 - The new Right type.
+   * @param onLeft - The function to apply to a Left value.
+   * @param onRight - The function to apply to a Right value.
+   * @returns A Left holding `onLeft(value)`, or a Right holding
+   *   `onRight(value)`.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const describe = (e: Either<string, number>) =>
+   *   e.bimap(
+   *     (m) => new Error(m),
+   *     (n) => `port ${n}`
+   *   )
+   *
+   * describe(Either.right(80)) // Right('port 80')
+   * describe(Either.left('bad port')) // Left(Error('bad port'))
+   */
+  bimap<L2, R2>(onLeft: (l: L) => L2, onRight: (r: R) => R2): Either<L2, R2> {
+    return this.isLeft()
+      ? Either.left(onLeft(this.value as L))
+      : Either.right(onRight(this.value as R))
+  }
+
+  /**
+   * Recover from a Left: `handler` gets the Left value and its Either replaces
+   * this one. A Right passes through without calling `handler`.
+   * If `handler` throws, the error propagates from this call; it is not
+   * captured as a Left.
+   *
+   * This is Haskell's `catchError` (MonadError). The handler may change the
+   * Left type, but not the Right type: it returns `Either<L2, R>`.
+   *
+   * @typeParam L2 - The Left type after recovery.
+   * @param handler - Given the Left value, returns the Either to use instead.
+   * @returns The Either `handler` returns, or this Right.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const withDefault = (e: Either<string, number>): Either<never, number> =>
+   *   e.catchError(() => Either.right(8080))
+   *
+   * withDefault(Either.left('no port')) // Right(8080)
+   * withDefault(Either.right(80)) // Right(80)
+   */
+  catchError<L2>(handler: (l: L) => Either<L2, R>): Either<L2, R> {
+    return this.isLeft()
+      ? handler(this.value as L)
+      : (this as unknown as Either<L2, R>)
+  }
+
   /* -----------------------------------------------------------------------
    * Extractors
    * -------------------------------------------------------------------- */
