@@ -7,6 +7,7 @@
  */
 
 import type { Monad, StatePair } from '../types.js'
+import { Do } from '../utils/Do.js'
 
 /**
  * A computation that takes a state of type `S` and yields a value of type `A`
@@ -254,5 +255,62 @@ export class State<S, A> implements Monad<A> {
    */
   static gets<S, A>(f: (s: S) => A): State<S, A> {
     return new State((s) => [f(s), s])
+  }
+
+  /* -----------------------------------------------------------------------
+   * Do notation
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Build a `State` from a `do` block: Haskell's `do` notation, with
+   * `x <- m` written `const x = yield* m`.
+   *
+   * Each `yield* m` runs `m` against the state the previous step left and
+   * binds its value, typed with no annotation. The state type `S` is inferred
+   * from the States the block yields, and every one must share it. Nothing in
+   * the block runs until `run()`, `eval()` or `exec()`, and every run starts
+   * the block afresh. A throw in the block is thrown from that call. A plain
+   * `yield` (without `*`) binds `unknown`; use `yield*`.
+   *
+   * @typeParam S - The state type; inferred from the yielded States.
+   * @typeParam A - The value the block returns.
+   * @param block - A generator function that `yield*`s States and returns the
+   *   result.
+   * @returns A State that runs the block and yields what it returns.
+   * @example
+   * import { State } from '@b-jones-rfd/func-help'
+   *
+   * const counter = State.do(function* () {
+   *   yield* State.modify<number>((n) => n + 1)
+   *   const count = yield* State.get<number>() // number
+   *   return `count: ${count}`
+   * }) // State<number, string>
+   *
+   * counter.run(1) // ['count: 2', 2]
+   */
+  static do<S, A>(
+    block: () => Generator<State<S, unknown>, A, unknown>
+  ): State<S, A> {
+    return Do.run(State.of, block) as State<S, A>
+  }
+
+  /**
+   * Let `yield*` bind this State inside a `do` block: yields this State and
+   * returns the value the block is resumed with.
+   *
+   * It exists for `yield*`, not for spreading: `[...state]` is a one-element
+   * array holding this State itself, and does not run it.
+   *
+   * @returns A generator that yields this State once.
+   * @example
+   * import { State } from '@b-jones-rfd/func-help'
+   *
+   * State.do(function* () {
+   *   const n = yield* State.get<number>() // calls this method
+   *   return n * 2
+   * }).eval(3) // 6
+   */
+  *[Symbol.iterator](): Generator<this, A, unknown> {
+    return (yield this) as A
   }
 }

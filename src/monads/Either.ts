@@ -6,6 +6,7 @@
  */
 
 import type { Monad } from '../types.js'
+import { Do } from '../utils/Do.js'
 
 /**
  * A value that is either a Left<L> (typically an error) or a Right<R> (a
@@ -372,5 +373,71 @@ export class Either<L, R> implements Monad<R> {
     return this.isRight()
       ? handlers.right(this.value as R)
       : handlers.left(this.value as L)
+  }
+
+  /* -----------------------------------------------------------------------
+   * Do notation
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Run a `do` block over Either: Haskell's `do` notation, with `x <- m`
+   * written `const x = yield* m`.
+   *
+   * Each `yield* m` binds the Right value of `m`, typed with no annotation. The
+   * first Left stops the block there, and the result is that Left. The block
+   * runs at once, so a throw in it propagates from this call. A plain `yield`
+   * (without `*`) binds `unknown`; use `yield*`.
+   *
+   * The result's Left type is the union of the Left types of every Either the
+   * block yields.
+   *
+   * @typeParam Y - The Eithers the block yields; inferred.
+   * @typeParam A - The value the block returns.
+   * @param block - A generator function that `yield*`s Eithers and returns
+   *   the result.
+   * @returns A Right holding what the block returns, or the first Left.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const parsePort = (s: string): Either<string, number> => {
+   *   const n = Number(s)
+   *   return Number.isInteger(n) ? Either.right(n) : Either.left(`bad port ${s}`)
+   * }
+   * const lookupHost = (port: number): Either<Error, string> =>
+   *   port === 80 ? Either.right('example.com') : Either.left(new Error('no host'))
+   *
+   * const address = Either.do(function* () {
+   *   const port = yield* parsePort('80') // number
+   *   const host = yield* lookupHost(port) // string
+   *   return `${host}:${port}`
+   * }) // Either<string | Error, string>, Right('example.com:80')
+   */
+  static do<Y extends Either<any, any>, A>(
+    block: () => Generator<Y, A, unknown>
+  ): Either<Y extends Either<infer L, any> ? L : never, A> {
+    return Do.run(Either.of, block) as Either<
+      Y extends Either<infer L, any> ? L : never,
+      A
+    >
+  }
+
+  /**
+   * Let `yield*` bind this Either inside a `do` block: yields this Either and
+   * returns the Right value the block is resumed with.
+   *
+   * It exists for `yield*`, not for spreading: `[...either]` is a one-element
+   * array holding this Either itself.
+   *
+   * @returns A generator that yields this Either once.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.do(function* () {
+   *   const n = yield* Either.right<number, string>(2) // calls this method
+   *   return n * 2
+   * }) // Right(4)
+   */
+  *[Symbol.iterator](): Generator<this, R, unknown> {
+    return (yield this) as R
   }
 }

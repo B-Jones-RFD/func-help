@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { State } from '../src/index.js'
+import { IO, State } from '../src/index.js'
 import type { StatePair } from '../src/index.js'
 
 type S = { count: number }
@@ -55,5 +55,36 @@ describe('State operations', () => {
     expectTypeOf(st.toFunction()).toEqualTypeOf<
       (state: S) => StatePair<S, number>
     >()
+  })
+})
+
+describe('State.do', () => {
+  it('types each yield* binding and infers the state type', () => {
+    const prog = State.do(function* () {
+      yield* State.modify<number>((n) => n + 1)
+      const n = yield* State.get<number>()
+      expectTypeOf(n).toEqualTypeOf<number>()
+      return n > 0
+    })
+    expectTypeOf(prog).toEqualTypeOf<State<number, boolean>>()
+  })
+
+  it('rejects a block whose States disagree on the state type', () => {
+    function* mixed() {
+      const n = yield* State.get<number>()
+      const s = yield* State.get<string>()
+      return `${s}${n}`
+    }
+    // @ts-expect-error every State in a block must share the state type
+    State.do(mixed)
+  })
+
+  it('rejects a block that yields an IO', () => {
+    function* mixed() {
+      const n = yield* IO.of(1)
+      return n
+    }
+    // @ts-expect-error a State.do block may only yield States
+    State.do(mixed)
   })
 })

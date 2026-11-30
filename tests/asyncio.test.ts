@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
 import { AsyncIO } from '../src/index.js'
-import { itObeysMonadLaws } from './test-utils.js'
+import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const settle = (io: AsyncIO<number>) =>
   io.run().then(
@@ -21,6 +21,13 @@ describe('AsyncIO laws', () => {
     arb: arbAsyncIO,
     equals: async (x, y) =>
       JSON.stringify(await settle(x)) === JSON.stringify(await settle(y)),
+  })
+  itObeysDoLaws({
+    of: AsyncIO.of,
+    arb: arbAsyncIO,
+    equals: async (x, y) =>
+      JSON.stringify(await settle(x)) === JSON.stringify(await settle(y)),
+    do: (block) => AsyncIO.do(block),
   })
 })
 
@@ -195,5 +202,62 @@ describe('AsyncIO.run', () => {
     }).map((n) => n + 1)
 
     await expect(io.run()).rejects.toThrow('x')
+  })
+})
+
+describe('AsyncIO.do', () => {
+  it('runs nothing until run', async () => {
+    const beforeFirstYield = vi.fn()
+    const effect = vi.fn(() => Promise.resolve(1))
+    const prog = AsyncIO.do(function* () {
+      beforeFirstYield()
+      return yield* AsyncIO.from(effect)
+    })
+    expect(beforeFirstYield).not.toHaveBeenCalled()
+    expect(effect).not.toHaveBeenCalled()
+    await expect(prog.run()).resolves.toBe(1)
+    expect(beforeFirstYield).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives the same result and repeats the effects on every run', async () => {
+    const effect = vi.fn(() => Promise.resolve(2))
+    const prog = AsyncIO.do(function* () {
+      const a = yield* AsyncIO.of(1)
+      const b = yield* AsyncIO.from(effect)
+      return a + b
+    })
+    await expect(prog.run()).resolves.toBe(3)
+    await expect(prog.run()).resolves.toBe(3)
+    expect(effect).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits for each step in order', async () => {
+    const order: string[] = []
+    const step = (name: string, ms: number) =>
+      AsyncIO.from(
+        () =>
+          new Promise<string>((resolve) =>
+            setTimeout(() => {
+              order.push(name)
+              resolve(name)
+            }, ms)
+          )
+      )
+    const prog = AsyncIO.do(function* () {
+      const a = yield* step('slow', 20)
+      const b = yield* step('fast', 0)
+      return `${a},${b}`
+    })
+    await expect(prog.run()).resolves.toBe('slow,fast')
+    expect(order).toStrictEqual(['slow', 'fast'])
+  })
+
+  it('rejects run with a block error; run never throws', async () => {
+    const boom = new Error('boom')
+    const prog = AsyncIO.do(function* () {
+      yield* AsyncIO.of(1)
+      throw boom
+    })
+    await expect(prog.run()).rejects.toBe(boom)
   })
 })

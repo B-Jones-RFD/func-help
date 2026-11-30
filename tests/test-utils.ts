@@ -57,6 +57,69 @@ export function itObeysMonadLaws<M extends Monad<number>>(
     ))
 }
 
+/** A monad whose iterator yields itself and returns its value, as `yield*` needs. */
+type IterableMonad<M> = Monad<number> & {
+  [Symbol.iterator](): Generator<M, number, unknown>
+}
+
+/** What the do-notation laws need: the law subject plus the type's `do`. */
+export interface DoLawSubject<
+  M extends IterableMonad<M>,
+> extends MonadLawSubject<M> {
+  /** The type's `do`, specialised to blocks over `M` that return a number. */
+  do: (block: () => Generator<M, number, unknown>) => M
+}
+
+/**
+ * Registers property tests that a type's `do` means what Haskell's `do`
+ * notation is defined to mean: each block equals the `bind`/`map` chain it
+ * desugars to. With the monad laws, this ties `do` to `bind`.
+ */
+export function itObeysDoLaws<M extends IterableMonad<M>>(
+  s: DoLawSubject<M>
+): void {
+  const fn = fc.func<[number], number>(fc.integer())
+  const kleisli = fc.func<[number], M>(s.arb)
+
+  it('do: a block that only binds m is m', () =>
+    fc.assert(
+      fc.asyncProperty(s.arb, async (m) =>
+        s.equals(
+          s.do(function* () {
+            return yield* m
+          }),
+          m
+        )
+      )
+    ))
+
+  it('do: binding m, then k of the value, is m.bind(k)', () =>
+    fc.assert(
+      fc.asyncProperty(s.arb, kleisli, async (m, k) =>
+        s.equals(
+          s.do(function* () {
+            const a = yield* m
+            return yield* k(a)
+          }),
+          m.bind(k) as M
+        )
+      )
+    ))
+
+  it('do: binding m, then returning f of the value, is m.map(f)', () =>
+    fc.assert(
+      fc.asyncProperty(s.arb, fn, async (m, f) =>
+        s.equals(
+          s.do(function* () {
+            const a = yield* m
+            return f(a)
+          }),
+          m.map(f) as M
+        )
+      )
+    ))
+}
+
 /**
  * A monad a caller might write: `map` and `bind` and nothing else, so tests
  * can show `Do` needs only what `Monad<T>` declares.
@@ -74,5 +137,27 @@ export class Box<T> {
 
   bind<U>(f: (t: T) => Box<U>): Box<U> {
     return f(this.value)
+  }
+}
+
+/**
+ * A caller's own monad that also opts in to typed `yield*`, by adding the
+ * same `[Symbol.iterator]` the package's types have.
+ */
+export class IterableBox<T> extends Box<T> {
+  static override of<T>(value: T): IterableBox<T> {
+    return new IterableBox(value)
+  }
+
+  override map<U>(f: (t: T) => U): IterableBox<U> {
+    return new IterableBox(f(this.value))
+  }
+
+  override bind<U>(f: (t: T) => IterableBox<U>): IterableBox<U> {
+    return f(this.value)
+  }
+
+  *[Symbol.iterator](): Generator<this, T, unknown> {
+    return (yield this) as T
   }
 }

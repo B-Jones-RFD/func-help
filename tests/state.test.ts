@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
 import { Do, State } from '../src/index.js'
-import { itObeysMonadLaws } from './test-utils.js'
+import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const arbState: fc.Arbitrary<State<number, number>> = fc.oneof(
   fc.integer().map((n) => State.of<number, number>(n)),
@@ -20,6 +20,15 @@ describe('State laws', () => {
       probes.every(
         (s) => JSON.stringify(x.run(s)) === JSON.stringify(y.run(s))
       ),
+  })
+  itObeysDoLaws({
+    of: (a) => State.of<number, number>(a),
+    arb: arbState,
+    equals: (x, y) =>
+      probes.every(
+        (s) => JSON.stringify(x.run(s)) === JSON.stringify(y.run(s))
+      ),
+    do: (block) => State.do(block),
   })
 })
 
@@ -172,5 +181,41 @@ describe('State throw behaviour', () => {
     const program = State.of<number, number>(1).bind(f)
     expect(f).not.toHaveBeenCalled()
     expect(() => program.run(0)).toThrow(boom)
+  })
+})
+
+describe('State.do', () => {
+  const counter = () =>
+    State.do(function* () {
+      yield* State.modify<number>((n) => n + 1)
+      yield* State.modify<number>((n) => n * 10)
+      const count = yield* State.get<number>()
+      return count + 1
+    })
+
+  it('threads the state and gives equal pairs on every run', () => {
+    const prog = counter()
+    expect(prog.run(1)).toStrictEqual([21, 20])
+    expect(prog.run(1)).toStrictEqual([21, 20])
+  })
+
+  it('runs nothing until run', () => {
+    const beforeFirstYield = vi.fn()
+    const prog = State.do(function* () {
+      beforeFirstYield()
+      return yield* State.get<number>()
+    })
+    expect(beforeFirstYield).not.toHaveBeenCalled()
+    expect(prog.eval(4)).toBe(4)
+    expect(beforeFirstYield).toHaveBeenCalledTimes(1)
+  })
+
+  it('throws a block error from run, not from the do call', () => {
+    const boom = new Error('boom')
+    const prog = State.do(function* () {
+      yield* State.get<number>()
+      throw boom
+    })
+    expect(() => prog.run(0)).toThrow(boom)
   })
 })

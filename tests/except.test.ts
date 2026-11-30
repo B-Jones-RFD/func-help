@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
 import { Except } from '../src/index.js'
-import { itObeysMonadLaws } from './test-utils.js'
+import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const arbExcept: fc.Arbitrary<Except<number>> = fc.oneof(
   fc.integer().map((n) => Except.ok(n)),
@@ -19,6 +19,12 @@ describe('Except laws', () => {
     of: (a) => Except.of(a),
     arb: arbExcept,
     equals: (x, y) => JSON.stringify(view(x)) === JSON.stringify(view(y)),
+  })
+  itObeysDoLaws({
+    of: (a) => Except.of(a),
+    arb: arbExcept,
+    equals: (x, y) => JSON.stringify(view(x)) === JSON.stringify(view(y)),
+    do: (block) => Except.do(block),
   })
 })
 
@@ -311,5 +317,47 @@ describe('Except throw behaviour', () => {
         () => undefined
       )
     ).toBe(mapped)
+  })
+})
+
+describe('Except.do', () => {
+  const half = (n: number): Except<number> =>
+    n % 2 === 0 ? Except.ok(n / 2) : Except.failed(new Error(`${n} is odd`))
+
+  it('binds each ok value and returns the block result', () => {
+    const result = Except.do(function* () {
+      const a = yield* half(8)
+      const b = yield* half(a)
+      return a + b
+    })
+    expect(view(result)).toStrictEqual(['ok', 6])
+  })
+
+  it('stops at the first failure; code after it never runs', () => {
+    const after = vi.fn()
+    const result = Except.do(function* () {
+      const a = yield* half(3)
+      after()
+      return a
+    })
+    expect(view(result)).toStrictEqual(['failed', '3 is odd'])
+    expect(after).not.toHaveBeenCalled()
+  })
+
+  it('gives an ok of the result when the block yields nothing', () => {
+    const result = Except.do(function* () {
+      return 7
+    })
+    expect(view(result)).toStrictEqual(['ok', 7])
+  })
+
+  it('lets a throw in the block propagate from the do call', () => {
+    const boom = new Error('boom')
+    expect(() =>
+      Except.do(function* () {
+        yield* half(2)
+        throw boom
+      })
+    ).toThrow(boom)
   })
 })

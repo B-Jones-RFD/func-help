@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { AsyncIO } from '../src/index.js'
+import { AsyncIO, IO } from '../src/index.js'
 
 describe('AsyncIO types', () => {
   it('should type of as an AsyncIO of the value', () => {
@@ -29,5 +29,27 @@ describe('AsyncIO types', () => {
 
   it('should type run as a promise of the value', () => {
     expectTypeOf(AsyncIO.of(1).run).returns.toEqualTypeOf<Promise<number>>()
+  })
+})
+
+describe('AsyncIO.do', () => {
+  it('types each yield* binding and returns an AsyncIO', () => {
+    const greeting = AsyncIO.do(function* () {
+      const id = yield* AsyncIO.of(7)
+      expectTypeOf(id).toEqualTypeOf<number>()
+      const name = yield* AsyncIO.from(() => Promise.resolve('Ada'))
+      expectTypeOf(name).toEqualTypeOf<string>()
+      return `${name} ${id}`
+    })
+    expectTypeOf(greeting).toEqualTypeOf<AsyncIO<string>>()
+  })
+
+  it('rejects a block that yields an IO', () => {
+    function* mixed() {
+      const n = yield* IO.of(1)
+      return n
+    }
+    // @ts-expect-error an AsyncIO.do block may only yield AsyncIOs
+    AsyncIO.do(mixed)
   })
 })

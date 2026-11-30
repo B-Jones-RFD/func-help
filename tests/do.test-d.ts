@@ -1,7 +1,7 @@
 import { describe, it, expectTypeOf } from 'vitest'
 import { Do, IO } from '../src/index.js'
 import type { Monad } from '../src/index.js'
-import { Box } from './test-utils.js'
+import { Box, IterableBox } from './test-utils.js'
 
 /** A monad written against 0.5: `flatMap` where `Monad<T>` now has `bind`. */
 class LegacyBox<T> {
@@ -72,5 +72,31 @@ describe('Do.with', () => {
         return n > 0
       })
     ).toEqualTypeOf<Monad<boolean>>()
+  })
+})
+
+describe('Do with yield*', () => {
+  it('types a yield* binding in Do.run', () => {
+    Do.run(IO.of, function* () {
+      const a = yield* IO.of(1)
+      expectTypeOf(a).toEqualTypeOf<number>()
+      return a
+    })
+  })
+
+  it('types a yield* binding in a Do.with runner', () => {
+    Do.with(IO.of)(function* () {
+      const s = yield* IO.of('a')
+      expectTypeOf(s).toEqualTypeOf<string>()
+      return s
+    })
+  })
+
+  it("types a yield* binding on a caller's iterable monad", () => {
+    Do.run(IterableBox.of, function* () {
+      const s = yield* IterableBox.of('a')
+      expectTypeOf(s).toEqualTypeOf<string>()
+      return s
+    })
   })
 })

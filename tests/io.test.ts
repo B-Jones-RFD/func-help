@@ -1,7 +1,7 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fc from 'fast-check'
 import { type Unit, IO } from '../src/index.js'
-import { itObeysMonadLaws } from './test-utils.js'
+import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 describe('IO', () => {
   const spyOnLog = () =>
@@ -42,6 +42,12 @@ describe('IO laws', () => {
     of: (n) => IO.of(n),
     arb: arbIO,
     equals: (x, y) => x.run() === y.run(),
+  })
+  itObeysDoLaws({
+    of: (n) => IO.of(n),
+    arb: arbIO,
+    equals: (x, y) => x.run() === y.run(),
+    do: (block) => IO.do(block),
   })
 })
 
@@ -239,5 +245,41 @@ describe('IO throws', () => {
     const io = IO.from(throwing).map(f)
     expect(() => io.run()).toThrow(error)
     expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('IO.do', () => {
+  it('runs nothing until run', () => {
+    const beforeFirstYield = vi.fn()
+    const effect = vi.fn(() => 1)
+    const prog = IO.do(function* () {
+      beforeFirstYield()
+      return yield* IO.from(effect)
+    })
+    expect(beforeFirstYield).not.toHaveBeenCalled()
+    expect(effect).not.toHaveBeenCalled()
+    expect(prog.run()).toBe(1)
+    expect(beforeFirstYield).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives the same result and repeats the effects on every run', () => {
+    const effect = vi.fn(() => 2)
+    const prog = IO.do(function* () {
+      const a = yield* IO.of(1)
+      const b = yield* IO.from(effect)
+      return a + b
+    })
+    expect(prog.run()).toBe(3)
+    expect(prog.run()).toBe(3)
+    expect(effect).toHaveBeenCalledTimes(2)
+  })
+
+  it('throws a block error from run, not from the do call', () => {
+    const boom = new Error('boom')
+    const prog = IO.do(function* () {
+      yield* IO.of(1)
+      throw boom
+    })
+    expect(() => prog.run()).toThrow(boom)
   })
 })

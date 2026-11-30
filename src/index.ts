@@ -1,8 +1,8 @@
 /**
  * Haskell-style functional helpers for TypeScript, as classes: `Either`,
- * `Except`, `IO`, `AsyncIO`, `State`, `StateT`, and `Do` notation over
- * generators. Every export is listed here; anything not re-exported is
- * internal.
+ * `Except`, `IO`, `AsyncIO`, `State`, `StateT`, and `do` notation over
+ * generators (`Either.do`, `IO.do`, …, and `Do` for your own monads). Every
+ * export is listed here; anything not re-exported is internal.
  *
  * @module
  */

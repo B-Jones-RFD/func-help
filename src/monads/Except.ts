@@ -7,6 +7,7 @@
  */
 
 import type { Monad } from '../types.js'
+import { Do } from '../utils/Do.js'
 
 /**
  * A value that is either failed, holding an `Error`, or ok, holding an `A`.
@@ -330,5 +331,62 @@ export class Except<A> implements Monad<A> {
     return this.tag === 'failed'
       ? fallback(this.value as Error)
       : (this.value as A)
+  }
+
+  /* -----------------------------------------------------------------------
+   * Do notation
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Run a `do` block over Except: Haskell's `do` notation, with `x <- m`
+   * written `const x = yield* m`.
+   *
+   * Each `yield* m` binds the ok value of `m`, typed with no annotation. The
+   * first failure stops the block there, and the result is that failure. The
+   * block runs at once, so a throw in it propagates from this call; it is not
+   * captured as a failure. A plain `yield` (without `*`) binds `unknown`; use
+   * `yield*`.
+   *
+   * @typeParam A - The value the block returns.
+   * @param block - A generator function that `yield*`s Excepts and returns
+   *   the result.
+   * @returns An ok `Except` holding what the block returns, or the first
+   *   failure.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * const parse = (s: string): Except<number> =>
+   *   Number.isNaN(Number(s))
+   *     ? Except.failed(new Error(`'${s}' is not a number`))
+   *     : Except.ok(Number(s))
+   *
+   * const sum = Except.do(function* () {
+   *   const a = yield* parse('1') // number
+   *   const b = yield* parse('2') // number
+   *   return a + b
+   * }) // Except<number>, ok 3
+   */
+  static do<A>(block: () => Generator<Except<unknown>, A, unknown>): Except<A> {
+    return Do.run(Except.of, block) as Except<A>
+  }
+
+  /**
+   * Let `yield*` bind this Except inside a `do` block: yields this Except and
+   * returns the ok value the block is resumed with.
+   *
+   * It exists for `yield*`, not for spreading: `[...except]` is a one-element
+   * array holding this Except itself.
+   *
+   * @returns A generator that yields this Except once.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * Except.do(function* () {
+   *   const n = yield* Except.ok(2) // calls this method
+   *   return n * 2
+   * }) // ok 4
+   */
+  *[Symbol.iterator](): Generator<this, A, unknown> {
+    return (yield this) as A
   }
 }

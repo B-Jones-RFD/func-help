@@ -6,6 +6,7 @@
  */
 
 import type { Monad } from '../types.js'
+import { Do } from '../utils/Do.js'
 
 /**
  * A synchronous side effect that has not run yet.
@@ -195,5 +196,57 @@ export class IO<A> implements Monad<A> {
       sideEffect(val)
       return val
     })
+  }
+
+  /* -----------------------------------------------------------------------
+   * Do notation
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Build an `IO` from a `do` block: Haskell's `do` notation, with `x <- m`
+   * written `const x = yield* m`.
+   *
+   * Each `yield* m` binds the value `m` produces, typed with no annotation.
+   * Nothing in the block runs until `run()` is called, and every `run()` starts
+   * the block afresh. A throw in the block is thrown from `run()`. A plain
+   * `yield` (without `*`) binds `unknown`; use `yield*`.
+   *
+   * @typeParam A - The value the block returns.
+   * @param block - A generator function that `yield*`s IOs and returns the
+   *   result.
+   * @returns An `IO` that runs the block and produces what it returns.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const sum = IO.do(function* () {
+   *   const a = yield* IO.of(1) // number
+   *   const b = yield* IO.from(() => 2) // number
+   *   return a + b
+   * }) // IO<number>
+   *
+   * sum.run() // 3
+   */
+  static do<A>(block: () => Generator<IO<unknown>, A, unknown>): IO<A> {
+    return Do.run(IO.of, block) as IO<A>
+  }
+
+  /**
+   * Let `yield*` bind this IO inside a `do` block: yields this IO and returns
+   * the value the block is resumed with.
+   *
+   * It exists for `yield*`, not for spreading: `[...io]` is a one-element
+   * array holding this IO itself, and does not run it.
+   *
+   * @returns A generator that yields this IO once.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * IO.do(function* () {
+   *   const n = yield* IO.of(2) // calls this method
+   *   return n * 2
+   * }).run() // 4
+   */
+  *[Symbol.iterator](): Generator<this, A, unknown> {
+    return (yield this) as A
   }
 }

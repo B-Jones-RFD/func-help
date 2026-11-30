@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { Either } from '../src/index.js'
+import { Either, Except } from '../src/index.js'
 
 describe('Either.tryCatch', () => {
   it('should type the Left as unknown without onError', () => {
@@ -74,5 +74,51 @@ describe('Either operations', () => {
       right: (r: number) => String(r),
     })
     expectTypeOf(result).toEqualTypeOf<number | string>()
+  })
+})
+
+describe('Either.do', () => {
+  class HostError extends Error {
+    readonly kind = 'host'
+  }
+  const parsePort = (s: string): Either<string, number> =>
+    Either.right(Number(s))
+  const lookupHost = (port: number): Either<HostError, string> =>
+    Either.right(`host-${port}`)
+
+  it('types each yield* binding with no annotation', () => {
+    Either.do(function* () {
+      const port = yield* parsePort('80')
+      expectTypeOf(port).toEqualTypeOf<number>()
+      const host = yield* lookupHost(port)
+      expectTypeOf(host).toEqualTypeOf<string>()
+      return host
+    })
+  })
+
+  it('returns an Either whose Left is the union of the yielded Lefts', () => {
+    const address = Either.do(function* () {
+      const port = yield* parsePort('80')
+      const host = yield* lookupHost(port)
+      return `${host}:${port}`
+    })
+    expectTypeOf(address).toEqualTypeOf<Either<string | HostError, string>>()
+  })
+
+  it('rejects a block that yields a monad other than Either', () => {
+    function* mixed() {
+      const n = yield* Except.ok(1)
+      return n
+    }
+    // @ts-expect-error an Either.do block may only yield Eithers
+    Either.do(mixed)
+  })
+
+  it('binds unknown for a plain yield', () => {
+    Either.do(function* () {
+      const n = yield Either.right<number, string>(1)
+      expectTypeOf(n).toEqualTypeOf<unknown>()
+      return n
+    })
   })
 })

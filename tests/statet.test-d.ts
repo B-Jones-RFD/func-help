@@ -1,5 +1,11 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { Either, StateT, type Monad, type StatePair } from '../src/index.js'
+import {
+  Either,
+  State,
+  StateT,
+  type Monad,
+  type StatePair,
+} from '../src/index.js'
 
 const ofEither = <T>(t: T): Monad<T> => Either.of(t)
 
@@ -80,5 +86,26 @@ describe('StateT methods', () => {
   it('bind rejects a step with a different state type', () => {
     // @ts-expect-error the next step must share the state type
     st.bind(() => StateT.of<string, number>(1, ofEither))
+  })
+})
+
+describe('StateT.do', () => {
+  it('types each yield* binding and returns a StateT', () => {
+    const counter = StateT.do(function* () {
+      yield* StateT.modify<number>((n) => n + 1, ofEither)
+      const count = yield* StateT.get<number>(ofEither)
+      expectTypeOf(count).toEqualTypeOf<number>()
+      return `count: ${count}`
+    }, ofEither)
+    expectTypeOf(counter).toEqualTypeOf<StateT<number, string>>()
+  })
+
+  it('rejects a block that yields a State', () => {
+    function* mixed() {
+      const n = yield* State.get<number>()
+      return n
+    }
+    // @ts-expect-error a StateT.do block may only yield StateTs
+    StateT.do(mixed, ofEither)
   })
 })

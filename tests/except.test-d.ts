@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { Except } from '../src/index.js'
+import { Either, Except } from '../src/index.js'
 
 describe('Except.match', () => {
   it('should infer the result type from the handlers', () => {
@@ -108,5 +108,34 @@ describe('Except operations', () => {
   it('should return boolean from isError and isOk', () => {
     expectTypeOf(value.isError()).toEqualTypeOf<boolean>()
     expectTypeOf(value.isOk()).toEqualTypeOf<boolean>()
+  })
+})
+
+describe('Except.do', () => {
+  it('types each yield* binding with no annotation', () => {
+    Except.do(function* () {
+      const n = yield* Except.ok(1)
+      expectTypeOf(n).toEqualTypeOf<number>()
+      const s = yield* Except.ok('a')
+      expectTypeOf(s).toEqualTypeOf<string>()
+      return s
+    })
+  })
+
+  it('returns an Except of the block result', () => {
+    const result = Except.do(function* () {
+      const n = yield* Except.ok(1)
+      return n > 0
+    })
+    expectTypeOf(result).toEqualTypeOf<Except<boolean>>()
+  })
+
+  it('rejects a block that yields an Either', () => {
+    function* mixed() {
+      const n = yield* Either.right<number, string>(1)
+      return n
+    }
+    // @ts-expect-error an Except.do block may only yield Excepts
+    Except.do(mixed)
   })
 })

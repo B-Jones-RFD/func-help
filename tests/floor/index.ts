@@ -182,3 +182,65 @@ export const doBox: Monad<number> = Do.run(Box.of, function* () {
   const n: number = yield Box.of(1)
   return n + 1
 })
+
+// Typed do notation: bindings are left unannotated, so the oldest supported
+// TypeScript has to infer them. Equal checks an inferred type exactly, where
+// an annotation would only check assignability.
+type Equal<X, Y> =
+  (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2
+    ? true
+    : false
+
+export class HostError extends Error {
+  readonly kind = 'host'
+}
+const parsePort = (s: string): Either<string, number> => Either.right(Number(s))
+const lookupHost = (port: number): Either<HostError, string> =>
+  Either.right(`host-${port}`)
+
+const eitherDoInferred = Either.do(function* () {
+  const port = yield* parsePort('80')
+  const portIsNumber: Equal<typeof port, number> = true
+  void portIsNumber
+  const host = yield* lookupHost(port)
+  return `${host}:${port}`
+})
+export const eitherDoIsExact: Equal<
+  typeof eitherDoInferred,
+  Either<string | HostError, string>
+> = true
+export const eitherDo: Either<string | HostError, string> = eitherDoInferred
+
+export const exceptDo: Except<number> = Except.do(function* () {
+  const a = yield* Except.ok(1)
+  return a + 1
+})
+
+export const ioDo: IO<number> = IO.do(function* () {
+  const a = yield* IO.of(1)
+  const aIsNumber: Equal<typeof a, number> = true
+  void aIsNumber
+  const b = yield* IO.from((): number => 2)
+  return a + b
+})
+
+export const asyncIODo: AsyncIO<string> = AsyncIO.do(function* () {
+  const n = yield* AsyncIO.of(1)
+  return String(n)
+})
+
+export const stateDo: State<number, string> = State.do(function* () {
+  yield* State.modify<number>((n: number): number => n + 1)
+  const count = yield* State.get<number>()
+  return `count: ${count}`
+})
+
+export const stateTDo: StateT<number, number> = StateT.do(function* () {
+  yield* StateT.modify<number>((n: number): number => n + 1, ofEither)
+  return yield* StateT.get<number>(ofEither)
+}, ofEither)
+
+export const doRunYieldStar: Monad<number> = Do.run(ofIO, function* () {
+  const a = yield* IO.of(1)
+  return a + 1
+})

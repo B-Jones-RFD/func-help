@@ -6,6 +6,7 @@
  */
 
 import type { Monad } from '../types.js'
+import { Do } from '../utils/Do.js'
 
 /**
  * A lazy, composable description of an async side effect that runs only when
@@ -170,5 +171,65 @@ export class AsyncIO<A> implements Monad<A> {
         return a
       })
     )
+  }
+
+  /* -----------------------------------------------------------------------
+   * Do notation
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Build an `AsyncIO` from a `do` block: Haskell's `do` notation, with
+   * `x <- m` written `const x = yield* m`.
+   *
+   * The block is a plain generator function, not an async one: each
+   * `yield* m` waits for `m` and binds what it resolves to, typed with no
+   * annotation. Nothing in the block runs until `run()` is called, and every
+   * `run()` starts the block afresh. A throw in the block rejects the promise
+   * `run()` returns. A plain `yield` (without `*`) binds `unknown`; use
+   * `yield*`.
+   *
+   * @typeParam A - The value the block returns.
+   * @param block - A generator function that `yield*`s AsyncIOs and returns
+   *   the result.
+   * @returns An `AsyncIO` that runs the block and resolves to what it
+   *   returns.
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const loadUser = (id: number) =>
+   *   AsyncIO.from(() => Promise.resolve({ id, name: 'Ada' }))
+   *
+   * const greeting = AsyncIO.do(function* () {
+   *   const id = yield* AsyncIO.of(7) // number
+   *   const user = yield* loadUser(id) // { id: number; name: string }
+   *   return `Hello, ${user.name}`
+   * }) // AsyncIO<string>
+   *
+   * await greeting.run() // 'Hello, Ada'
+   */
+  static do<A>(
+    block: () => Generator<AsyncIO<unknown>, A, unknown>
+  ): AsyncIO<A> {
+    return Do.run(AsyncIO.of, block) as AsyncIO<A>
+  }
+
+  /**
+   * Let `yield*` bind this AsyncIO inside a `do` block: yields this AsyncIO
+   * and returns the value the block is resumed with.
+   *
+   * It exists for `yield*`, not for spreading: `[...asyncIO]` is a
+   * one-element array holding this AsyncIO itself, and does not run it.
+   *
+   * @returns A generator that yields this AsyncIO once.
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const n = await AsyncIO.do(function* () {
+   *   const x = yield* AsyncIO.of(2) // calls this method
+   *   return x * 2
+   * }).run() // 4
+   */
+  *[Symbol.iterator](): Generator<this, A, unknown> {
+    return (yield this) as A
   }
 }

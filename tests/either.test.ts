@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
 import { Either } from '../src/index.js'
-import { itObeysMonadLaws } from './test-utils.js'
+import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const arbEither: fc.Arbitrary<Either<string, number>> = fc.oneof(
   fc.integer().map((n) => Either.right<number, string>(n)),
@@ -19,6 +19,12 @@ describe('Either laws', () => {
     of: (a) => Either.of(a) as Either<string, number>,
     arb: arbEither,
     equals: (x, y) => JSON.stringify(view(x)) === JSON.stringify(view(y)),
+  })
+  itObeysDoLaws({
+    of: (a) => Either.of(a) as Either<string, number>,
+    arb: arbEither,
+    equals: (x, y) => JSON.stringify(view(x)) === JSON.stringify(view(y)),
+    do: (block) => Either.do(block),
   })
 })
 
@@ -248,5 +254,47 @@ describe('Either throw behaviour', () => {
         }
       )
     ).toThrow(fromOnError)
+  })
+})
+
+describe('Either.do', () => {
+  const half = (n: number): Either<string, number> =>
+    n % 2 === 0 ? Either.right(n / 2) : Either.left(`${n} is odd`)
+
+  it('binds each Right and returns the block result', () => {
+    const result = Either.do(function* () {
+      const a = yield* half(8)
+      const b = yield* half(a)
+      return a + b
+    })
+    expect(view(result)).toStrictEqual(['right', 6])
+  })
+
+  it('stops at the first Left; code after it never runs', () => {
+    const after = vi.fn()
+    const result = Either.do(function* () {
+      const a = yield* half(3)
+      after()
+      return a
+    })
+    expect(view(result)).toStrictEqual(['left', '3 is odd'])
+    expect(after).not.toHaveBeenCalled()
+  })
+
+  it('gives a Right of the result when the block yields nothing', () => {
+    const result = Either.do<Either<string, number>, number>(function* () {
+      return 7
+    })
+    expect(view(result)).toStrictEqual(['right', 7])
+  })
+
+  it('lets a throw in the block propagate from the do call', () => {
+    const boom = new Error('boom')
+    expect(() =>
+      Either.do(function* () {
+        yield* half(2)
+        throw boom
+      })
+    ).toThrow(boom)
   })
 })

@@ -1,6 +1,6 @@
 import { vi, describe, it, expect } from 'vitest'
 import { AsyncIO, Do, Either, Except, IO, State } from '../src/index.js'
-import { Box } from './test-utils.js'
+import { Box, IterableBox } from './test-utils.js'
 
 describe('Do with IO', () => {
   const DoIO = Do.with(IO.of)
@@ -179,5 +179,25 @@ describe('Do over a caller-defined monad', () => {
       return a * b
     }) as Box<number>
     expect(result.value).toBe(6)
+  })
+})
+
+describe('Do with yield*', () => {
+  it('binds a caller-defined iterable monad with yield*', () => {
+    const result = Do.run(IterableBox.of, function* () {
+      const a = yield* IterableBox.of(2)
+      const b = yield* IterableBox.of(3)
+      return a * b
+    }) as IterableBox<number>
+    expect(result.value).toBe(6)
+  })
+
+  it('mixes a plain yield and a yield* in one block', () => {
+    const prog = Do.with(IO.of)(function* () {
+      const a: number = yield IO.of(1)
+      const b = yield* IO.of(2)
+      return a + b
+    }) as IO<number>
+    expect(prog.run()).toBe(3)
   })
 })

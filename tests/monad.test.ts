@@ -29,6 +29,29 @@ describe.each(instances)('%s', (_name, instance) => {
   it('has no flatMap', () => {
     expect('flatMap' in instance).toBe(false)
   })
+
+  it('has [Symbol.iterator] on the prototype, not as an own property', () => {
+    expect(typeof Object.getPrototypeOf(instance)[Symbol.iterator]).toBe(
+      'function'
+    )
+    expect(Object.hasOwn(instance, Symbol.iterator)).toBe(false)
+  })
+
+  it('yields itself once, then returns the value it is resumed with', () => {
+    const iterator = (instance as Iterable<unknown>)[Symbol.iterator]()
+    const first = iterator.next()
+    expect(first.done).toBe(false)
+    expect(first.value).toBe(instance)
+    const second = iterator.next(5)
+    expect(second.done).toBe(true)
+    expect(second.value).toBe(5)
+  })
+
+  it('spreads to a one-element array holding the instance', () => {
+    const spread = [...(instance as Iterable<unknown>)]
+    expect(spread).toHaveLength(1)
+    expect(spread[0]).toBe(instance)
+  })
 })
 
 describe('State', () => {

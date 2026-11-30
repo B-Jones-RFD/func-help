@@ -7,6 +7,7 @@
  */
 
 import type { Monad, StatePair } from '../types.js'
+import { Do } from '../utils/Do.js'
 
 /**
  * A stateful computation over a wrapped monad, built now and run later from an
@@ -265,5 +266,79 @@ export class StateT<S, A> {
    */
   exec(initial: S): Monad<S> {
     return this.runStateT(initial).map(([, s]) => s)
+  }
+
+  /* -----------------------------------------------------------------------
+   * Do notation
+   * -------------------------------------------------------------------- */
+
+  /**
+   * Build a `StateT` from a `do` block: Haskell's `do` notation, with
+   * `x <- m` written `const x = yield* m`.
+   *
+   * Each `yield* m` runs `m` against the state the previous step left and
+   * binds its value, typed with no annotation. The state type `S` is inferred
+   * from the StateTs the block yields. Like every `StateT` constructor, it
+   * takes the wrapped monad's `of`.
+   *
+   * The result is a concrete `StateT<S, A>`, but running it still gives the
+   * bare `Monad` interface: cast the result of `run`, `eval` or `exec` to the
+   * monad you wrapped. A throw in the block surfaces when the `StateT` is run,
+   * the way the wrapped monad surfaces a throw from `bind`. A plain `yield`
+   * (without `*`) binds `unknown`; use `yield*`.
+   *
+   * @typeParam S - The state type; inferred from the yielded StateTs.
+   * @typeParam A - The value the block returns.
+   * @param block - A generator function that `yield*`s StateTs and returns
+   *   the result.
+   * @param Mof - The wrapped monad's `of`.
+   * @returns A StateT that runs the block and yields what it returns.
+   * @example
+   * import {
+   *   Either,
+   *   StateT,
+   *   type Monad,
+   *   type StatePair,
+   * } from '@b-jones-rfd/func-help'
+   *
+   * const ofEither = <T>(t: T): Monad<T> => Either.of(t)
+   *
+   * const counter = StateT.do(function* () {
+   *   yield* StateT.modify<number>((n) => n + 1, ofEither)
+   *   const count = yield* StateT.get<number>(ofEither) // number
+   *   return `count: ${count}`
+   * }, ofEither) // StateT<number, string>
+   *
+   * const result = counter.run(1) as Either<string, StatePair<number, string>>
+   * // Right(['count: 2', 2])
+   */
+  static do<S, A>(
+    block: () => Generator<StateT<S, unknown>, A, unknown>,
+    Mof: <T>(value: T) => Monad<T>
+  ): StateT<S, A> {
+    const of = <T>(value: T) => StateT.of<S, T>(value, Mof)
+    return Do.run(of, block) as StateT<S, A>
+  }
+
+  /**
+   * Let `yield*` bind this StateT inside a `do` block: yields this StateT and
+   * returns the value the block is resumed with.
+   *
+   * It exists for `yield*`, not for spreading: `[...stateT]` is a one-element
+   * array holding this StateT itself, and does not run it.
+   *
+   * @returns A generator that yields this StateT once.
+   * @example
+   * import { Either, StateT, type Monad } from '@b-jones-rfd/func-help'
+   *
+   * const ofEither = <T>(t: T): Monad<T> => Either.of(t)
+   *
+   * StateT.do(function* () {
+   *   const n = yield* StateT.get<number>(ofEither) // calls this method
+   *   return n * 2
+   * }, ofEither)
+   */
+  *[Symbol.iterator](): Generator<this, A, unknown> {
+    return (yield this) as A
   }
 }

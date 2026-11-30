@@ -9,7 +9,11 @@
 import type { Monad } from '../types.js'
 
 /**
- * Runs a generator function as a monadic `do` block.
+ * Runs a generator function as a monadic `do` block, for a monad of your own.
+ *
+ * For the package's own types, use their `do` instead (`Either.do`,
+ * `Except.do`, `IO.do`, `AsyncIO.do`, `State.do`, `StateT.do`): it types every
+ * binding and returns the concrete type, with no casts.
  *
  * You yield monadic values inside a generator, and the helper stitches the
  * `bind` / `map` calls together. It stays generic by taking the underlying
@@ -19,8 +23,11 @@ import type { Monad } from '../types.js'
  * `of` builds; cast it to the concrete monad (`as IO<number>`) to reach
  * `run()` or `fold()`.
  *
- * Each `yield` expression is typed `any`, because TypeScript cannot relate a
- * yield's type to the value sent back in; annotate the binding instead.
+ * `yield* m` on a monad with a `[Symbol.iterator]` method that yields the
+ * monad and returns the value it is resumed with (as the package's types
+ * have) binds the value with its real type. A plain `yield m` works on any
+ * `Monad`, but the binding is typed `any`, because TypeScript cannot relate a
+ * yield's type to the value sent back in; annotate it.
  *
  * Unlike Haskell, the compiler does not check that every monad yielded in one
  * block is the same kind as `of` builds; mixing kinds fails at run time.
@@ -34,8 +41,8 @@ import type { Monad } from '../types.js'
  * const DoIO = Do.with(IO.of)
  *
  * const prog = DoIO(function* () {
- *   const a: number = yield IO.of(1)
- *   const b: number = yield IO.of(2)
+ *   const a = yield* IO.of(1) // number
+ *   const b = yield* IO.of(2) // number
  *   return a + b
  * }) as IO<number>
  *
@@ -52,15 +59,16 @@ export class Do {
    * @typeParam A - The value the generator returns.
    * @param of - The underlying monad's `of`, used to start the block and wrap
    *   its return value.
-   * @param gen - The generator function holding the block. Each `yield`
-   *   binds a monadic value; its `return` is the block's result.
+   * @param gen - The generator function holding the block. Each `yield*` (or
+   *   plain `yield`) binds a monadic value; its `return` is the block's
+   *   result.
    * @returns A `Monad<A>` for the whole block; cast it to the concrete monad.
    * @example
    * import { Do, Either } from '@b-jones-rfd/func-help'
    *
    * const sum = Do.run(Either.of, function* () {
-   *   const a: number = yield Either.right<number, string>(1)
-   *   const b: number = yield Either.right<number, string>(2)
+   *   const a = yield* Either.right<number, string>(1) // number
+   *   const b = yield* Either.right<number, string>(2) // number
    *   return a + b
    * }) as Either<string, number>
    *
@@ -105,7 +113,7 @@ export class Do {
    * const DoIO = Do.with(IO.of)
    *
    * const greeting = DoIO(function* () {
-   *   const name: string = yield IO.of('Ada')
+   *   const name = yield* IO.of('Ada') // string
    *   return `Hello, ${name}`
    * }) as IO<string>
    *
