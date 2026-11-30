@@ -4,6 +4,7 @@ import {
   Either,
   Except,
   IO,
+  Reader,
   State,
   StateT,
   type Monad,
@@ -31,6 +32,8 @@ describe('removed names', () => {
     void State.of<number, number>(1).flatMap
     // @ts-expect-error flatMap was removed in 0.6.0; use bind
     void StateT.of<number, number>(1, ofEither).flatMap
+    // @ts-expect-error Reader has bind, never flatMap
+    void Reader.of<number, number>(1).flatMap
   })
 
   it('has no State.return', () => {

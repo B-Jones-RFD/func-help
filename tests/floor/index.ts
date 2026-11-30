@@ -9,6 +9,7 @@ import {
   Either,
   Except,
   IO,
+  Reader,
   State,
   StateT,
   type AsyncEffect,
@@ -25,6 +26,7 @@ export const asyncEffect: AsyncEffect<number> = () => Promise.resolve(1)
 export const pair: StatePair<number, string> = ['value', 0]
 export const ofIO: <T>(value: T) => Monad<T> = IO.of
 export const ofEither: <T>(value: T) => Monad<T> = Either.of
+export const ofReader: <T>(value: T) => Monad<T> = Reader.of
 
 // AsyncIO
 export const asyncIO: AsyncIO<number> = AsyncIO.of(1)
@@ -370,3 +372,45 @@ export const asyncIOConcurrentlyIsExact: Equal<
 > = true
 export const asyncIOConcurrently: AsyncIO<[number, string]> =
   concurrentlyInferred
+
+// Reader. readerNarrow checks contravariance in the environment on 5.8, and
+// Equal checks that Reader.do infers the most specific environment yielded.
+type FloorEnv = { baseUrl: string; log: (msg: string) => void }
+export const reader: Reader<FloorEnv, number> = Reader.of<FloorEnv, number>(1)
+export const readerAsk: Reader<FloorEnv, FloorEnv> = Reader.ask<FloorEnv>()
+export const readerAsks: Reader<FloorEnv, string> = Reader.asks(
+  (env: FloorEnv): string => env.baseUrl
+)
+export const readerChain: Reader<FloorEnv, string> = readerAsks
+  .map((u: string): number => u.length)
+  .bind((n: number): Reader<FloorEnv, string> =>
+    Reader.asks((env: FloorEnv): string => `${env.baseUrl}#${n}`)
+  )
+export const readerLocal: Reader<FloorEnv, string> = readerAsks.local(
+  (env: FloorEnv): FloorEnv => ({ ...env, baseUrl: 'local' })
+)
+export const readerRun: string = readerChain.run({
+  baseUrl: 'https://api.test',
+  log: (): void => {},
+})
+const logOnly = (msg: string): Reader<{ log: (msg: string) => void }, void> =>
+  Reader.asks((env: { log: (msg: string) => void }): void => env.log(msg))
+export const readerNarrow: Reader<FloorEnv, void> = logOnly('hi')
+
+const readerDoInferred = Reader.do(function* () {
+  yield* logOnly('start')
+  const env = yield* Reader.ask<FloorEnv>()
+  return env.baseUrl
+})
+export const readerDoIsExact: Equal<
+  typeof readerDoInferred,
+  Reader<FloorEnv, string>
+> = true
+export const readerDo: Reader<FloorEnv, string> = readerDoInferred
+export const readerDoAnnotated: Reader<FloorEnv, string> = Reader.do<
+  FloorEnv,
+  string
+>(function* () {
+  yield* logOnly('start')
+  return yield* Reader.asks((env: { baseUrl: string }): string => env.baseUrl)
+})

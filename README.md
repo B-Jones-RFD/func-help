@@ -6,7 +6,7 @@
 
 # func-help
 
-**Haskell-style functional helpers** for TypeScript, as classes: `Either`, `Except`, `IO`, `AsyncIO`, `State`, `StateT`, and `do` notation over generators (`Either.do`, `IO.do`, …). Each one is a value that describes a computation: failure is carried as data instead of thrown, side effects are held back until you call `run()`, and state is threaded through a chain instead of mutated. Everything is chained with `map` and `bind`, so the same habits work across all of them. Names follow Haskell's base and mtl (`Either`, `State.get`/`put`/`modify`/`gets`, `eval`/`exec`, `StateT.lift`); where a name differs, the API tables below give the Haskell name. For The Elm Architecture as plain data (`Cmd`, `Sub`, `Task`, `Maybe`, `Result`), see [@b-jones-rfd/tea-set](https://www.npmjs.com/package/@b-jones-rfd/tea-set); func-help keeps to classes with methods.
+**Haskell-style functional helpers** for TypeScript, as classes: `Either`, `Except`, `IO`, `AsyncIO`, `State`, `StateT`, `Reader`, and `do` notation over generators (`Either.do`, `IO.do`, …). Each one is a value that describes a computation: failure is carried as data instead of thrown, side effects are held back until you call `run()`, state is threaded through a chain instead of mutated, and configuration is read from an environment supplied once. Everything is chained with `map` and `bind`, so the same habits work across all of them. Names follow Haskell's base and mtl (`Either`, `State.get`/`put`/`modify`/`gets`, `eval`/`exec`, `StateT.lift`, `Reader.ask`/`asks`/`local`); where a name differs, the API tables below give the Haskell name. For The Elm Architecture as plain data (`Cmd`, `Sub`, `Task`, `Maybe`, `Result`), see [@b-jones-rfd/tea-set](https://www.npmjs.com/package/@b-jones-rfd/tea-set); func-help keeps to classes with methods.
 
 ## Requirements
 
@@ -65,7 +65,7 @@ Every type here is a value that describes a computation. `map(f)` transforms the
 The types split in two:
 
 - **Eager: `Either` and `Except`.** Each holds a result that already exists, a success or a failure. A failure short-circuits the rest of a chain, and the functions you pass run at the call that receives them.
-- **Lazy: `IO`, `AsyncIO`, `State` and `StateT`.** Each holds a recipe. Building and chaining one runs nothing; your functions run only when you call `run()` (or, for `State` and `StateT`, `eval()` or `exec()`), and they run again on every call.
+- **Lazy: `IO`, `AsyncIO`, `State`, `StateT` and `Reader`.** Each holds a recipe. Building and chaining one runs nothing; your functions run only when you call `run()` (or, for `State` and `StateT`, `eval()` or `exec()`; for `Reader`, `run(env)`), and they run again on every call.
 
 All of them implement the `Monad<T>` interface (`map` and `bind`), which is what `Do` and `StateT` build on.
 
@@ -362,6 +362,36 @@ result.fold(
 
 **Where a throw surfaces:** a throw in a function you pass to `map`, `bind`, `modify` or `gets` surfaces when the `StateT` is run (`run()`, `eval()` or `exec()`), the way the wrapped monad surfaces a throw from its own `map`/`bind`: at once for `Either` or `Except`, or when the returned `IO` is run.
 
+### Reader
+
+`Reader<R, A>` is a computation that needs an environment `R`: configuration or services (a base URL, a logger, a client) supplied once, at `run(env)`, instead of passed through every function. `Reader.ask<Env>()` reads the whole environment, `Reader.asks(f)` reads something derived from it, `Reader.of(value)` ignores it, and `local(f)` runs one reader in a modified environment. Nothing runs until `run(env)`, and every `run` runs the chain again with the environment it is given, so the same program runs against a test environment and a real one.
+
+```ts
+import { Reader } from '@b-jones-rfd/func-help'
+
+type Env = { baseUrl: string; log: (msg: string) => void }
+
+const url = (path: string) => Reader.asks((env: Env) => `${env.baseUrl}${path}`)
+
+const program = Reader.do(function* () {
+  const u = yield* url('/users')
+  const env = yield* Reader.ask<Env>()
+  env.log(`GET ${u}`)
+  return u
+}) // Reader<Env, string>
+
+program.run({ baseUrl: 'https://api.test', log: console.log })
+// logs 'GET https://api.test/users', returns 'https://api.test/users'
+```
+
+- **A reader over part of the environment fits where the whole is supplied.** `Reader` is contravariant in `R`, so a `Reader<{ log: Logger }, void>` can be used as a `Reader<Env, void>`, in a `bind` or a `do` block.
+- **`Reader.do` takes the most specific environment it yields.** Naming the whole `Env` once, for example with `Reader.ask<Env>()`, types the block. A block that yields only readers over separate parts (`{ log }` and `{ baseUrl }`) needs the environment named: `Reader.do<Env, A>(…)`.
+- **`local(f)` changes the environment for one reader only;** a later step in the same chain sees the original. Nested calls apply the outer `f` first. `f` may also take a different outer environment, as Haskell's `withReader` does.
+
+[`examples/reader.ts`](examples/reader.ts) runs one program against two environments.
+
+**Where a throw surfaces:** a throw in a function you pass to `map`, `bind`, `asks` or `local`, or in a `Reader.do` block, is thrown from `run()`, not from the call that built the `Reader`.
+
 ### Do
 
 Each type has a `do` that gives you Haskell's `do` notation through a generator function: write `x <- m` as `const x = yield* m`. Each `yield*` binds the value with its real type, with no annotation, and the block returns the concrete type, with no cast. A plain `yield` (without `*`) binds `unknown`, so use `yield*`.
@@ -392,13 +422,13 @@ checked.getOrElse(() => 0) // 0
 ```
 
 - `Either.do` and `Except.do` run the block at once, and the first `Left` or failure stops it. `Either.do`'s Left type is the union of the Left types of every `Either` the block yields.
-- `IO.do`, `AsyncIO.do`, `State.do` and `StateT.do` build a value that runs nothing until it is run, and each run starts the block afresh. `AsyncIO.do` takes a plain generator function, not an `async` one: each `yield*` waits for the step to resolve.
+- `IO.do`, `AsyncIO.do`, `State.do`, `StateT.do` and `Reader.do` build a value that runs nothing until it is run, and each run starts the block afresh. `AsyncIO.do` takes a plain generator function, not an `async` one: each `yield*` waits for the step to resolve.
 - `State.do` infers the state type from the States the block yields. `StateT.do(block, of)` also takes the wrapped monad's `of`, like every `StateT` constructor.
 - `yield*` works because every instance has a `[Symbol.iterator]` method that yields the instance once. It is there for `yield*`; spreading one gives a one-element array holding the instance.
 
 [`examples/do.ts`](examples/do.ts) is a runnable example.
 
-**Where a throw surfaces:** a throw in the block propagates from the `do` call for `Either` and `Except`, is thrown from `run()` (or `eval()`/`exec()`) for `IO` and `State`, rejects the promise `run()` returns for `AsyncIO`, and surfaces when a `StateT` is run, the way the wrapped monad surfaces a throw from `bind`.
+**Where a throw surfaces:** a throw in the block propagates from the `do` call for `Either` and `Except`, is thrown from `run()` (or `eval()`/`exec()`) for `IO`, `State` and `Reader`, rejects the promise `run()` returns for `AsyncIO`, and surfaces when a `StateT` is run, the way the wrapped monad surfaces a throw from `bind`.
 
 ### Do notation for your own monad
 
@@ -577,6 +607,21 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `eval`              | instance method | Run from `initial`: `Monad<result>`, cast by the caller. Haskell's `evalStateT`.              |
 | `exec`              | instance method | Run from `initial`: `Monad<finalState>`, cast by the caller. Haskell's `execStateT`.          |
 | `[Symbol.iterator]` | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.            |
+
+### Reader
+
+| Export              | Kind            | Summary                                                                                                            |
+| ------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `Reader`            | class           | A computation that reads an environment `R`, supplied at `run(env)`; contravariant in `R`. Haskell's `Reader r a`. |
+| `Reader.of`         | static method   | Lift a value, ignoring the environment. Haskell's `pure`.                                                          |
+| `Reader.ask`        | static method   | Read the whole environment. Haskell's `ask`.                                                                       |
+| `Reader.asks`       | static method   | Read a value derived from the environment with `f`. Haskell's `asks`.                                              |
+| `Reader.do`         | static method   | A `do` block as a `Reader`; the environment is the most specific one yielded. Haskell's `do`.                      |
+| `map`               | instance method | Transform the result. Haskell's `fmap`.                                                                            |
+| `bind`              | instance method | Chain a step that returns a `Reader`; it gets the same environment. Haskell's `>>=`.                               |
+| `local`             | instance method | Run this reader with `f(env)`; later steps see the original. Haskell's `local` (and `withReader`), as a method.    |
+| `run`               | instance method | Run with an environment and return the result. Haskell's `runReader`.                                              |
+| `[Symbol.iterator]` | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.                                 |
 
 ### Do
 

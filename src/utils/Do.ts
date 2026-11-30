@@ -12,8 +12,8 @@ import type { Monad } from '../types.js'
  * Runs a generator function as a monadic `do` block, for a monad of your own.
  *
  * For the package's own types, use their `do` instead (`Either.do`,
- * `Except.do`, `IO.do`, `AsyncIO.do`, `State.do`, `StateT.do`): it types every
- * binding and returns the concrete type, with no casts.
+ * `Except.do`, `IO.do`, `AsyncIO.do`, `State.do`, `StateT.do`, `Reader.do`): it
+ * types every binding and returns the concrete type, with no casts.
  *
  * You yield monadic values inside a generator, and the helper stitches the
  * `bind` / `map` calls together. It stays generic by taking the underlying
@@ -32,7 +32,7 @@ import type { Monad } from '../types.js'
  * Unlike Haskell, the compiler does not check that every monad yielded in one
  * block is the same kind as `of` builds; mixing kinds fails at run time.
  *
- * A throw in the generator surfaces the way the underlying monad surfaces a throw in `bind`: from `run()` for IO or State, as a rejection of `run()`'s promise for AsyncIO, and from the `Do` call itself for Either or Except.
+ * A throw in the generator surfaces the way the underlying monad surfaces a throw in `bind`: from `run()` for IO, State or Reader, as a rejection of `run()`'s promise for AsyncIO, and from the `Do` call itself for Either or Except.
  *
  * @category Do
  * @example

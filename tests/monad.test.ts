@@ -4,6 +4,7 @@ import {
   Either,
   Except,
   IO,
+  Reader,
   State,
   StateT,
   type Monad,
@@ -16,6 +17,7 @@ const instances: ReadonlyArray<readonly [string, object]> = [
   ['Except', Except.of(1)],
   ['IO', IO.of(1)],
   ['AsyncIO', AsyncIO.of(1)],
+  ['Reader', Reader.of<number, number>(1)],
   ['State', State.of<number, number>(1)],
   ['StateT', StateT.of<number, number>(1, ofEither)],
 ]
