@@ -15,7 +15,7 @@ export interface MonadLawSubject<M extends Monad<number>> {
 /**
  * Registers the functor and monad law tests for one type, as property tests.
  *
- * `map` and `flatMap` are called through the `Monad<number>` interface, which
+ * `map` and `bind` are called through the `Monad<number>` interface, which
  * types their results as `Monad<number>`. Each class returns its own type, so
  * the results are cast back to `M` here and callers need no casts.
  */
@@ -37,25 +37,42 @@ export function itObeysMonadLaws<M extends Monad<number>>(
       )
     ))
 
-  it('flatMap left identity', () =>
+  it('bind left identity', () =>
     fc.assert(
       fc.asyncProperty(fc.integer(), kleisli, async (a, k) =>
-        s.equals(s.of(a).flatMap(k) as M, k(a))
+        s.equals(s.of(a).bind(k) as M, k(a))
       )
     ))
 
-  it('flatMap right identity', () =>
+  it('bind right identity', () =>
     fc.assert(
-      fc.asyncProperty(s.arb, async (m) => s.equals(m.flatMap(s.of) as M, m))
+      fc.asyncProperty(s.arb, async (m) => s.equals(m.bind(s.of) as M, m))
     ))
 
-  it('flatMap associativity', () =>
+  it('bind associativity', () =>
     fc.assert(
       fc.asyncProperty(s.arb, kleisli, kleisli, async (m, k, h) =>
-        s.equals(
-          m.flatMap(k).flatMap(h) as M,
-          m.flatMap((a) => k(a).flatMap(h)) as M
-        )
+        s.equals(m.bind(k).bind(h) as M, m.bind((a) => k(a).bind(h)) as M)
       )
     ))
+}
+
+/**
+ * A monad a caller might write: `map` and `bind` and nothing else, so tests
+ * can show `Do` needs only what `Monad<T>` declares.
+ */
+export class Box<T> {
+  constructor(readonly value: T) {}
+
+  static of<T>(value: T): Box<T> {
+    return new Box(value)
+  }
+
+  map<U>(f: (t: T) => U): Box<U> {
+    return new Box(f(this.value))
+  }
+
+  bind<U>(f: (t: T) => Box<U>): Box<U> {
+    return f(this.value)
+  }
 }

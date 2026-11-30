@@ -31,7 +31,7 @@ export const asyncIO: AsyncIO<number> = AsyncIO.of(1)
 export const asyncIOFrom: AsyncIO<number> = AsyncIO.from(asyncEffect)
 export const asyncIOChain: AsyncIO<string> = asyncIO
   .map((n: number): number => n + 1)
-  .flatMap((n: number): AsyncIO<string> => AsyncIO.of(String(n)))
+  .bind((n: number): AsyncIO<string> => AsyncIO.of(String(n)))
   .tap((s: string): void => {
     void s
   })
@@ -51,7 +51,7 @@ export const eitherTry: Either<Error, number> = Either.tryCatch(
 )
 export const eitherChain: Either<string, string> = either
   .map((n: number): number => n * 2)
-  .flatMap((n: number): Either<string, string> => Either.right(String(n)))
+  .bind((n: number): Either<string, string> => Either.right(String(n)))
 export const eitherIsLeft: boolean = either.isLeft()
 export const eitherIsRight: boolean = either.isRight()
 export const eitherFold: string = either.fold(
@@ -81,7 +81,7 @@ export const exceptTry: Except<number> = Except.tryCatch(
 )
 export const exceptChain: Except<string> = except
   .map((n: number): number => n + 1)
-  .flatMap((n: number): Except<string> => Except.ok(String(n)))
+  .bind((n: number): Except<string> => Except.ok(String(n)))
 export const exceptIsError: boolean = except.isError()
 export const exceptIsOk: boolean = except.isOk()
 export const exceptFold: string = except.fold(
@@ -100,7 +100,7 @@ export const ioFrom: IO<number> = IO.from(effect)
 export const ioPromise: IO<Promise<number>> = IO.fromPromise(asyncEffect)
 export const ioChain: IO<string> = io
   .map((n: number): number => n + 1)
-  .flatMap((n: number): IO<string> => IO.of(String(n)))
+  .bind((n: number): IO<string> => IO.of(String(n)))
   .tap((s: string): void => {
     void s
   })
@@ -108,9 +108,6 @@ export const ioRun: () => string = () => ioChain.run()
 
 // State
 export const state: State<number, string> = State.of<number, string>('a')
-export const stateReturn: State<number, string> = State.return<number, string>(
-  'a'
-)
 export const stateGet: State<number, number> = State.get<number>()
 export const statePut: State<number, void> = State.put<number>(1)
 export const stateModify: State<number, void> = State.modify<number>(
@@ -120,7 +117,7 @@ export const stateGets: State<number, string> = State.gets<number, string>(
   (n: number): string => String(n)
 )
 export const stateChain: State<number, number> = stateModify
-  .flatMap((): State<number, number> => stateGet)
+  .bind((): State<number, number> => stateGet)
   .map((n: number): number => n * 2)
 export const stateRun: StatePair<number, number> = stateChain.run(0)
 export const stateEval: number = stateChain.eval(0)
@@ -148,7 +145,7 @@ export const stateTGets: StateT<number, string> = StateT.gets<number, string>(
   ofEither
 )
 export const stateTChain: StateT<number, number> = stateTModify
-  .flatMap((): StateT<number, number> => stateTGet)
+  .bind((): StateT<number, number> => stateTGet)
   .map((n: number): number => n * 2)
 export const stateTRun: Monad<StatePair<number, number>> = stateTChain.run(0)
 export const stateTEval: Monad<number> = stateTChain.eval(0)
@@ -165,4 +162,23 @@ export const doIO: <A>(gen: () => Generator<Monad<any>, A, any>) => Monad<A> =
 export const doWith: Monad<string> = doIO(function* () {
   const s: string = yield IO.of('a')
   return s
+})
+
+// A caller's own monad: Monad<T> asks for map and bind, nothing else.
+export class Box<T> {
+  constructor(readonly value: T) {}
+  static of<T>(value: T): Box<T> {
+    return new Box(value)
+  }
+  map<U>(f: (t: T) => U): Box<U> {
+    return new Box(f(this.value))
+  }
+  bind<U>(f: (t: T) => Box<U>): Box<U> {
+    return f(this.value)
+  }
+}
+export const boxMonad: Monad<number> = Box.of(1)
+export const doBox: Monad<number> = Do.run(Box.of, function* () {
+  const n: number = yield Box.of(1)
+  return n + 1
 })

@@ -28,8 +28,8 @@ import type { Monad, StatePair } from '../types.js'
  * const getCount = State.get<number>()
  *
  * const program = increment
- *   .flatMap(() => increment)
- *   .flatMap(() => getCount)
+ *   .bind(() => increment)
+ *   .bind(() => getCount)
  *
  * const [result, finalState] = program.run(0)
  * // result === 2, finalState === 2
@@ -46,7 +46,7 @@ export class State<S, A> implements Monad<A> {
   /**
    * Lift a value into State, leaving the state unchanged.
    *
-   * Haskell's `return` (or `pure`) for `State s`.
+   * Haskell's `pure` for `State s`.
    *
    * @typeParam S - The state type.
    * @typeParam A - The value type.
@@ -55,31 +55,10 @@ export class State<S, A> implements Monad<A> {
    * @example
    * import { State } from '@b-jones-rfd/func-help'
    *
-   * State.return<number, string>('ok').run(5) // ['ok', 5]
-   * @deprecated Use {@link State.of} instead (Haskell's `pure`).
-   *   `State.return` is removed in 0.6.0.
-   */
-  static return<S, A>(value: A): State<S, A> {
-    return new State((s) => [value, s])
-  }
-
-  /**
-   * Lift a value into State, leaving the state unchanged.
-   *
-   * An alias of {@link State.return} under the name JavaScript libraries
-   * (Fantasy Land) use; Haskell has no `of`.
-   *
-   * @typeParam S - The state type.
-   * @typeParam A - The value type.
-   * @param value - The value the computation yields.
-   * @returns A State that yields `value` and passes the state through.
-   * @example
-   * import { State } from '@b-jones-rfd/func-help'
-   *
-   * State.of<number, string>('ok').eval(5) // 'ok'
+   * State.of<number, string>('ok').run(5) // ['ok', 5]
    */
   static of<S, A>(value: A): State<S, A> {
-    return State.return(value)
+    return new State((s) => [value, s])
   }
 
   /* -----------------------------------------------------------------------
@@ -120,32 +99,15 @@ export class State<S, A> implements Monad<A> {
    * @example
    * import { State } from '@b-jones-rfd/func-help'
    *
-   * const double = State.get<number>().flatMap((n) => State.put(n * 2))
+   * const double = State.get<number>().bind((n) => State.put(n * 2))
    * double.exec(4) // 8
-   * @deprecated Use {@link bind} instead, which is the same
-   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
    */
-  flatMap<B>(f: (a: A) => State<S, B>): State<S, B> {
+  bind<B>(f: (a: A) => State<S, B>): State<S, B> {
     return new State((s0) => {
       const [a, s1] = this.runState(s0)
       return f(a).runState(s1)
     })
   }
-
-  /**
-   * Alias of {@link flatMap}. If `f` throws, the error is thrown from `run()`,
-   * `eval()` or `exec()`.
-   *
-   * Named after Haskell's `>>=`, which is read "bind".
-   *
-   * @param f - The next step, given this step's value.
-   * @returns A State that runs this step, then the State `f` returns.
-   * @example
-   * import { State } from '@b-jones-rfd/func-help'
-   *
-   * State.get<number>().bind((n) => State.put(n + 1)).exec(1) // 2
-   */
-  bind = this.flatMap
 
   /* -----------------------------------------------------------------------
    * Execution

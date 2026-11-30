@@ -31,7 +31,7 @@ import type { Monad } from '../types.js'
  *
  * const showTime: IO<void> = now
  *   .map((date) => date.toISOString())
- *   .flatMap(putStrLn)
+ *   .bind(putStrLn)
  *
  * showTime.run() // lines now holds the ISO timestamp
  */
@@ -151,7 +151,7 @@ export class IO<A> implements Monad<A> {
    *
    * If `f` throws, the error is thrown from `run()`.
    *
-   * This is Haskell's `>>=`, named `flatMap` after `Array.prototype.flatMap`.
+   * This is Haskell's `>>=`.
    *
    * @typeParam B - The value type of the next effect.
    * @param f - The function that builds the next effect from the value.
@@ -160,30 +160,12 @@ export class IO<A> implements Monad<A> {
    * import { IO } from '@b-jones-rfd/func-help'
    *
    * const total: number = IO.of(2)
-   *   .flatMap((n) => IO.from(() => n + 1))
+   *   .bind((n) => IO.from(() => n + 1))
    *   .run() // 3
-   * @deprecated Use {@link bind} instead, which is the same
-   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
    */
-  flatMap<B>(f: (a: A) => IO<B>): IO<B> {
+  bind<B>(f: (a: A) => IO<B>): IO<B> {
     return new IO(() => f(this.effect()).run())
   }
-
-  /**
-   * Alias of {@link flatMap}. If `f` throws, the error is thrown from `run()`.
-   *
-   * Named after Haskell's `>>=`, which is read "bind".
-   *
-   * @param f - The function that builds the next effect from the value.
-   * @returns An `IO` that runs this effect, then the one `f` returns.
-   * @example
-   * import { IO } from '@b-jones-rfd/func-help'
-   *
-   * const total: number = IO.of(2)
-   *   .bind((n) => IO.of(n + 1))
-   *   .run() // 3
-   */
-  bind = this.flatMap
 
   /**
    * Perform an additional side effect with the current value, keeping the

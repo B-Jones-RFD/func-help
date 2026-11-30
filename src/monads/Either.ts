@@ -13,7 +13,7 @@ import type { Monad } from '../types.js'
  *
  * Either<L, R> ≅ Left<L> | Right<R>
  *
- * Only the Right branch is considered for `map`/`flatMap` sequencing; the Left
+ * Only the Right branch is considered for `map`/`bind` sequencing; the Left
  * branch short‑circuits the chain.
  *
  * A throw in a caller-supplied function propagates synchronously from the call
@@ -37,7 +37,7 @@ import type { Monad } from '../types.js'
  *   return n === 0 ? Either.left('division by zero') : Either.right(1 / n)
  * }
  *
- * const program = parseNumber('10').flatMap(reciprocal)
+ * const program = parseNumber('10').bind(reciprocal)
  *
  * const result = program.fold(
  *   (err) => `Error: ${err}`,
@@ -276,35 +276,14 @@ export class Either<L, R> implements Monad<R> {
    * const half = (n: number): Either<string, number> =>
    *   n % 2 === 0 ? Either.right(n / 2) : Either.left('odd')
    *
-   * Either.right<number, string>(4).flatMap(half) // Right(2)
-   * Either.right<number, string>(3).flatMap(half) // Left('odd')
-   * @deprecated Use {@link bind} instead, which is the same
-   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
+   * Either.right<number, string>(4).bind(half) // Right(2)
+   * Either.right<number, string>(3).bind(half) // Left('odd')
    */
-  flatMap<B>(f: (r: R) => Either<L, B>): Either<L, B> {
+  bind<B>(f: (r: R) => Either<L, B>): Either<L, B> {
     return this.isRight()
       ? f(this.value as R)
       : (this as unknown as Either<L, B>)
   }
-
-  /**
-   * Alias of {@link flatMap}. If `f` throws, the error propagates from this
-   * call; it is not captured as a Left.
-   *
-   * Named after Haskell's `>>=` (bind) for callers who read the code as
-   * Haskell.
-   *
-   * @param f - The next step, given the Right value.
-   * @returns The Either `f` returns, or this Left.
-   * @example
-   * import { Either } from '@b-jones-rfd/func-help'
-   *
-   * const half = (n: number): Either<string, number> =>
-   *   n % 2 === 0 ? Either.right(n / 2) : Either.left('odd')
-   *
-   * Either.right<number, string>(4).bind(half) // Right(2)
-   */
-  bind = this.flatMap
 
   /* -----------------------------------------------------------------------
    * Extractors

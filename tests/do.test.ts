@@ -1,5 +1,6 @@
 import { vi, describe, it, expect } from 'vitest'
 import { AsyncIO, Do, Either, Except, IO, State } from '../src/index.js'
+import { Box } from './test-utils.js'
 
 describe('Do with IO', () => {
   const DoIO = Do.with(IO.of)
@@ -152,7 +153,7 @@ describe('Do with Except', () => {
 })
 
 describe('Do with State', () => {
-  const DoState = Do.with(<T>(v: T) => State.return<number, T>(v))
+  const DoState = Do.with(<T>(v: T) => State.of<number, T>(v))
 
   it('threads state and gives equal pairs on every run', () => {
     const prog = DoState(function* () {
@@ -167,5 +168,16 @@ describe('Do with State', () => {
 
     expect(first).toStrictEqual([21, 20])
     expect(second).toStrictEqual(first)
+  })
+})
+
+describe('Do over a caller-defined monad', () => {
+  it('chains through bind, the only chaining method Monad declares', () => {
+    const result = Do.run(Box.of, function* () {
+      const a: number = yield Box.of(2)
+      const b: number = yield Box.of(3)
+      return a * b
+    }) as Box<number>
+    expect(result.value).toBe(6)
   })
 })

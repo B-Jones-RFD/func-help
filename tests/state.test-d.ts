@@ -5,8 +5,7 @@ import type { StatePair } from '../src/index.js'
 type S = { count: number }
 
 describe('State constructors', () => {
-  it('return and of type the state and value', () => {
-    expectTypeOf(State.return<S, string>('a')).toEqualTypeOf<State<S, string>>()
+  it('of types the state and value', () => {
     expectTypeOf(State.of<S, string>('a')).toEqualTypeOf<State<S, string>>()
   })
 
@@ -38,10 +37,7 @@ describe('State operations', () => {
     expectTypeOf(st.map((n) => String(n))).toEqualTypeOf<State<S, string>>()
   })
 
-  it('flatMap and bind take the next State', () => {
-    expectTypeOf(st.flatMap((n) => State.of<S, boolean>(n > 0))).toEqualTypeOf<
-      State<S, boolean>
-    >()
+  it('bind takes the next State', () => {
     expectTypeOf(st.bind((n) => State.of<S, boolean>(n > 0))).toEqualTypeOf<
       State<S, boolean>
     >()

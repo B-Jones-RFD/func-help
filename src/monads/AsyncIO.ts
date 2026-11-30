@@ -129,8 +129,7 @@ export class AsyncIO<A> implements Monad<A> {
   /**
    * Sequence a further `AsyncIO` that depends on this one's resolved value.
    *
-   * This is Haskell's `>>=`, named `flatMap` (with `bind` as an alias) to
-   * match the other monads in this package.
+   * This is Haskell's `>>=`.
    *
    * If `f` throws, the promise returned by `run()` rejects with that error.
    *
@@ -144,28 +143,11 @@ export class AsyncIO<A> implements Monad<A> {
    * const loadUser = (id: number) =>
    *   AsyncIO.from(() => Promise.resolve({ id, name: 'Ada' }))
    *
-   * const user = await userId.flatMap(loadUser).run() // { id: 7, name: 'Ada' }
-   * @deprecated Use {@link AsyncIO.bind} instead, which is the same
-   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
+   * const user = await userId.bind(loadUser).run() // { id: 7, name: 'Ada' }
    */
-  flatMap<B>(f: (a: A) => AsyncIO<B>): AsyncIO<B> {
+  bind<B>(f: (a: A) => AsyncIO<B>): AsyncIO<B> {
     return new AsyncIO(() => this.effect().then((a) => f(a).run()))
   }
-
-  /**
-   * Alias of {@link AsyncIO.flatMap}, under the name used for Haskell's `>>=`.
-   *
-   * If `f` throws, the promise returned by `run()` rejects with that error.
-   *
-   * @param f - The next step, given the resolved value.
-   * @returns An `AsyncIO` that runs this effect, then the one `f` returns.
-   * @example
-   * import { AsyncIO } from '@b-jones-rfd/func-help'
-   *
-   * const doubled = AsyncIO.of(2).bind((n) => AsyncIO.of(n * 2))
-   * const n: number = await doubled.run() // 4
-   */
-  bind = this.flatMap
 
   /**
    * Run a synchronous side effect on the resolved value and pass the value on

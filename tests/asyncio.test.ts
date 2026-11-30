@@ -31,11 +31,7 @@ describe('AsyncIO laziness', () => {
     const binder = vi.fn((n: number) => AsyncIO.of(n * 2))
     const sideEffect = vi.fn()
 
-    AsyncIO.from(effect)
-      .map(mapper)
-      .flatMap(binder)
-      .bind(binder)
-      .tap(sideEffect)
+    AsyncIO.from(effect).map(mapper).bind(binder).bind(binder).tap(sideEffect)
 
     expect(effect).not.toHaveBeenCalled()
     expect(mapper).not.toHaveBeenCalled()
@@ -53,11 +49,9 @@ describe('AsyncIO laziness', () => {
     expect(effect).toHaveBeenCalledTimes(2)
   })
 
-  it('runs the inner AsyncIO of flatMap once for each run', async () => {
+  it('runs the inner AsyncIO of bind once for each run', async () => {
     const inner = vi.fn(() => Promise.resolve(10))
-    const io = AsyncIO.of(1).flatMap((n) =>
-      AsyncIO.from(inner).map((m) => m + n)
-    )
+    const io = AsyncIO.of(1).bind((n) => AsyncIO.from(inner).map((m) => m + n))
 
     expect(inner).not.toHaveBeenCalled()
     await expect(io.run()).resolves.toBe(11)
@@ -115,10 +109,10 @@ describe('AsyncIO.map', () => {
   })
 })
 
-describe('AsyncIO.flatMap', () => {
+describe('AsyncIO.bind', () => {
   it('resolves to the value of the returned AsyncIO', async () => {
     const binder = vi.fn((n: number) => AsyncIO.from(async () => n * 2))
-    const io = AsyncIO.of(4).flatMap(binder)
+    const io = AsyncIO.of(4).bind(binder)
 
     await expect(io.run()).resolves.toBe(8)
     expect(binder).toHaveBeenCalledTimes(1)
@@ -127,7 +121,7 @@ describe('AsyncIO.flatMap', () => {
 
   it('rejects with the error of the returned AsyncIO when it rejects', async () => {
     const error = new Error('inner failed')
-    const io = AsyncIO.of(1).flatMap(() =>
+    const io = AsyncIO.of(1).bind(() =>
       AsyncIO.from<number>(() => Promise.reject(error))
     )
 
@@ -138,7 +132,7 @@ describe('AsyncIO.flatMap', () => {
     const error = new Error('source failed')
     const binder = vi.fn((n: number) => AsyncIO.of(n))
     const source = AsyncIO.from<number>(() => Promise.reject(error))
-    const io = source.flatMap(binder)
+    const io = source.bind(binder)
 
     await expect(io.run()).rejects.toBe(error)
     expect(binder).not.toHaveBeenCalled()
@@ -146,31 +140,11 @@ describe('AsyncIO.flatMap', () => {
 
   it('rejects with the function error when the function throws', async () => {
     const error = new Error('binder failed')
-    const io = AsyncIO.of(1).flatMap((): AsyncIO<number> => {
+    const io = AsyncIO.of(1).bind((): AsyncIO<number> => {
       throw error
     })
 
     await expect(io.run()).rejects.toBe(error)
-  })
-})
-
-describe('AsyncIO.bind', () => {
-  it('behaves as flatMap', async () => {
-    const binder = vi.fn((n: number) => AsyncIO.of(n + 1))
-    const io = AsyncIO.of(1).bind(binder)
-
-    await expect(io.run()).resolves.toBe(2)
-    expect(binder).toHaveBeenCalledWith(1)
-  })
-
-  it('does not call the function and rejects with the source error when the source rejects', async () => {
-    const error = new Error('source failed')
-    const binder = vi.fn((n: number) => AsyncIO.of(n))
-    const source = AsyncIO.from<number>(() => Promise.reject(error))
-    const io = source.bind(binder)
-
-    await expect(io.run()).rejects.toBe(error)
-    expect(binder).not.toHaveBeenCalled()
   })
 })
 

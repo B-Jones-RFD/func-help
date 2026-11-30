@@ -113,7 +113,7 @@ describe('Except', () => {
   }
 
   it('should pass with correct data', () => {
-    const program = parseNumber('10').flatMap(reciprocal)
+    const program = parseNumber('10').bind(reciprocal)
     const expected = 'Reciprocal is 0.1'
     const result = program.fold(
       (err) => `Error: ${err.message}`,
@@ -123,7 +123,7 @@ describe('Except', () => {
   })
 
   it('should error with invalid number', () => {
-    const program = parseNumber('0').flatMap(reciprocal)
+    const program = parseNumber('0').bind(reciprocal)
     const expected = 'Error: division by zero'
     const result = program.fold(
       (err) => `Error: ${err.message}`,
@@ -133,7 +133,7 @@ describe('Except', () => {
   })
 
   it('should error with invalid data', () => {
-    const program = parseNumber('a').flatMap(reciprocal)
+    const program = parseNumber('a').bind(reciprocal)
     const expected = "Error: 'a' is not a number"
     const result = program.fold(
       (err) => `Error: ${err.message}`,
@@ -226,18 +226,14 @@ describe('Except.bind', () => {
   const half = (n: number): Except<number> =>
     n % 2 === 0 ? Except.ok(n / 2) : Except.failed(new Error('odd'))
 
-  it('should behave as flatMap on a success', () => {
-    expect(view(Except.ok(4).bind(half))).toStrictEqual(
-      view(Except.ok(4).flatMap(half))
-    )
+  it('should chain a step on a success', () => {
     expect(view(Except.ok(4).bind(half))).toStrictEqual(['ok', 2])
     expect(view(Except.ok(3).bind(half))).toStrictEqual(['failed', 'odd'])
   })
 
-  it('should behave as flatMap on a failure, without calling f', () => {
+  it('should pass a failure through without calling f', () => {
     const f = vi.fn(half)
     const failure = Except.failed<number>(new Error('bad'))
-    expect(view(failure.bind(f))).toStrictEqual(view(failure.flatMap(f)))
     expect(view(failure.bind(f))).toStrictEqual(['failed', 'bad'])
     expect(f).not.toHaveBeenCalled()
   })
@@ -257,10 +253,6 @@ describe('Except throw behaviour', () => {
     const result = Except.failed<number>(new Error('bad')).map(f)
     expect(f).not.toHaveBeenCalled()
     expect(view(result)).toStrictEqual(['failed', 'bad'])
-  })
-
-  it('should propagate a throw from f in flatMap', () => {
-    expect(() => Except.ok(1).flatMap(boom)).toThrow('boom')
   })
 
   it('should propagate a throw from f in bind', () => {

@@ -11,7 +11,7 @@ import type { Monad } from '../types.js'
 /**
  * A value that is either failed, holding an `Error`, or ok, holding an `A`.
  *
- * `map` and `flatMap` run only on an ok value, so the first failure
+ * `map` and `bind` run only on an ok value, so the first failure
  * short-circuits the rest of the chain.
  *
  * Haskell's `Except e a` takes any error type; this `Except<A>` fixes the
@@ -35,7 +35,7 @@ import type { Monad } from '../types.js'
  *   n === 0 ? Except.failed(new Error('division by zero')) : Except.ok(1 / n)
  *
  * const result = parseNumber('10')
- *   .flatMap(reciprocal)
+ *   .bind(reciprocal)
  *   .fold(
  *     (err) => `Error: ${err.message}`,
  *     (value) => `Reciprocal is ${value}`
@@ -237,6 +237,8 @@ export class Except<A> implements Monad<A> {
    * If `f` throws, the error propagates from this call; it is not captured as a
    * failure (use `tryCatch` for that).
    *
+   * This is Haskell's `>>=`.
+   *
    * @typeParam B - The new ok value type.
    * @param f - The next step, given the ok value.
    * @returns The `Except` that `f` returns, or this failure.
@@ -245,30 +247,14 @@ export class Except<A> implements Monad<A> {
    *
    * const half = (n: number): Except<number> =>
    *   n % 2 === 0 ? Except.ok(n / 2) : Except.failed(new Error('odd'))
-   * Except.ok(4).flatMap(half) // ok 2
-   * Except.ok(3).flatMap(half) // failed: odd
-   * @deprecated Use {@link bind} instead, which is the same
-   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
+   * Except.ok(4).bind(half) // ok 2
+   * Except.ok(3).bind(half) // failed: odd
    */
-  flatMap<B>(f: (a: A) => Except<B>): Except<B> {
+  bind<B>(f: (a: A) => Except<B>): Except<B> {
     return this.tag === 'failed'
       ? (this as unknown as Except<B>)
       : f(this.value as A)
   }
-
-  /**
-   * Alias of {@link flatMap}, named after Haskell's bind (`>>=`). If `f`
-   * throws, the error propagates from this call; it is not captured as a
-   * failure.
-   *
-   * @param f - The next step, given the ok value.
-   * @returns The `Except` that `f` returns, or this failure.
-   * @example
-   * import { Except } from '@b-jones-rfd/func-help'
-   *
-   * Except.ok(4).bind((n) => Except.ok(n + 1)) // ok 5
-   */
-  bind = this.flatMap
 
   /* -----------------------------------------------------------------------
    * Extractors

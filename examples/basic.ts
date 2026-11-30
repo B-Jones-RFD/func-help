@@ -12,7 +12,7 @@ const reciprocal = (n: number): Either<string, number> =>
 
 const describe = (input: string): string =>
   parseNumber(input)
-    .flatMap(reciprocal)
+    .bind(reciprocal)
     .fold(
       (err) => `Error: ${err}`,
       (value) => `Reciprocal is ${value}`
@@ -20,6 +20,6 @@ const describe = (input: string): string =>
 
 const program: IO<void> = IO.from(() => describe('10'))
   .tap((message) => console.log(message))
-  .flatMap(() => IO.from(() => console.log(describe('abc'))))
+  .bind(() => IO.from(() => console.log(describe('abc'))))
 
 program.run()

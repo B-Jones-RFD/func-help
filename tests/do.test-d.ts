@@ -1,6 +1,24 @@
 import { describe, it, expectTypeOf } from 'vitest'
 import { Do, IO } from '../src/index.js'
 import type { Monad } from '../src/index.js'
+import { Box } from './test-utils.js'
+
+/** A monad written against 0.5: `flatMap` where `Monad<T>` now has `bind`. */
+class LegacyBox<T> {
+  constructor(readonly value: T) {}
+
+  static of<T>(value: T): LegacyBox<T> {
+    return new LegacyBox(value)
+  }
+
+  map<U>(f: (t: T) => U): LegacyBox<U> {
+    return new LegacyBox(f(this.value))
+  }
+
+  flatMap<U>(f: (t: T) => LegacyBox<U>): LegacyBox<U> {
+    return f(this.value)
+  }
+}
 
 describe('Do.run', () => {
   it('types the block as a Monad of the generator return type', () => {
@@ -9,6 +27,25 @@ describe('Do.run', () => {
         return 1
       })
     ).toEqualTypeOf<Monad<number>>()
+  })
+
+  it('accepts a caller-defined monad with map and bind', () => {
+    expectTypeOf(
+      Do.run(Box.of, function* () {
+        const n: number = yield Box.of(1)
+        return n + 1
+      })
+    ).toEqualTypeOf<Monad<number>>()
+  })
+
+  it('rejects a monad with flatMap in place of bind', () => {
+    Do.run(
+      // @ts-expect-error Monad<T> needs bind; flatMap was renamed in 0.6.0
+      LegacyBox.of,
+      function* () {
+        return 1
+      }
+    )
   })
 })
 

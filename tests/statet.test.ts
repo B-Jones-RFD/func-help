@@ -29,7 +29,7 @@ const arbStateT: fc.Arbitrary<StateT<number, number>> = fc.oneof(
   fc
     .func(fc.integer())
     .map((f) =>
-      StateT.modify<number>(f, ofEither).flatMap(() =>
+      StateT.modify<number>(f, ofEither).bind(() =>
         StateT.get<number>(ofEither)
       )
     ),
@@ -71,7 +71,7 @@ describe('StateT.lift', () => {
     const st = StateT.lift<number, number>(
       Either.left<string, number>('boom'),
       ofEither
-    ).flatMap(next)
+    ).bind(next)
     expect(settle(st.run(3))).toStrictEqual({ left: 'boom' })
     expect(next).not.toHaveBeenCalled()
   })
@@ -156,11 +156,11 @@ describe('StateT#map', () => {
   })
 })
 
-describe('StateT#flatMap', () => {
+describe('StateT#bind', () => {
   it('threads the state from one step to the next', () => {
     const st = StateT.modify<number>((n) => n + 1, ofEither)
-      .flatMap(() => StateT.get<number>(ofEither))
-      .flatMap((n) => StateT.put<number>(n * 10, ofEither).map(() => n))
+      .bind(() => StateT.get<number>(ofEither))
+      .bind((n) => StateT.put<number>(n * 10, ofEither).map(() => n))
     expect(settle(st.run(1))).toStrictEqual({ right: [2, 20] })
   })
 
@@ -170,36 +170,41 @@ describe('StateT#flatMap', () => {
     const writeLog = () =>
       StateT.lift<number, void>(ofEither<void>(undefined), ofEither)
     const program = increment
-      .flatMap(() => writeLog())
-      .flatMap(() => increment)
-      .flatMap(() => writeLog())
-      .flatMap(() => getCount)
+      .bind(() => writeLog())
+      .bind(() => increment)
+      .bind(() => writeLog())
+      .bind(() => getCount)
     expect(settle(program.run(0))).toStrictEqual({ right: [2, 2] })
   })
 
   it('stops at a Left from a later step', () => {
     const after = vi.fn(() => StateT.get<number>(ofEither))
     const st = StateT.get<number>(ofEither)
-      .flatMap(() =>
+      .bind(() =>
         StateT.lift<number, number>(Either.left<string, number>('no'), ofEither)
       )
-      .flatMap(after)
+      .bind(after)
     expect(settle(st.run(1))).toStrictEqual({ left: 'no' })
     expect(after).not.toHaveBeenCalled()
   })
-})
 
-describe('StateT#bind', () => {
-  it('behaves as flatMap', () => {
+  it('passes the value to the next step', () => {
     const st = StateT.get<number>(ofEither).bind((n) =>
       StateT.put<number>(n + 5, ofEither).map(() => n)
     )
     expect(settle(st.run(1))).toStrictEqual({ right: [1, 6] })
   })
+
+  it('runs the bind example from the JSDoc', () => {
+    const tenfold = StateT.get<number>(ofEither).bind((n) =>
+      StateT.put<number>(n * 10, ofEither)
+    )
+    expect(settle(tenfold.run(3))).toStrictEqual({ right: [undefined, 30] })
+  })
 })
 
 describe('StateT#run, #eval and #exec', () => {
-  const st = StateT.modify<number>((n) => n + 1, ofEither).flatMap(() =>
+  const st = StateT.modify<number>((n) => n + 1, ofEither).bind(() =>
     StateT.gets<number, string>((n) => `count ${n}`, ofEither)
   )
 

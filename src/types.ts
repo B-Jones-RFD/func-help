@@ -6,9 +6,9 @@
  */
 
 /**
- * The shape every monad in this package has: `map` and `flatMap`.
+ * The shape every monad in this package has: `map` and `bind`.
  *
- * TypeScript has no higher-kinded types, so `flatMap` here accepts any
+ * TypeScript has no higher-kinded types, so `bind` here accepts any
  * `Monad<U>`; each class narrows it to its own type. Code written against
  * `Monad` (as `Do` and `StateT` are) can't stop a caller mixing kinds.
  *
@@ -29,13 +29,13 @@ export interface Monad<T> {
   map<U>(f: (t: T) => U): Monad<U>
   /**
    * Chains a step that itself returns a monad, flattening the result so
-   * contexts don't nest.
+   * contexts don't nest. Haskell's `>>=`.
    *
    * @typeParam U - The value the returned monad carries.
    * @param f - Applied to the carried value; returns the next monad.
    * @returns The monad `f` returns, sequenced after this one.
    */
-  flatMap<U>(f: (t: T) => Monad<U>): Monad<U>
+  bind<U>(f: (t: T) => Monad<U>): Monad<U>
 }
 
 /**

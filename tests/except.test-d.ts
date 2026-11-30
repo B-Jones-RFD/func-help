@@ -78,8 +78,8 @@ describe('Except operations', () => {
     expectTypeOf(value.map((n) => String(n))).toEqualTypeOf<Except<string>>()
   })
 
-  it('should flatMap and bind to Except of the inner type', () => {
-    expectTypeOf(value.flatMap((n) => Except.ok(n > 0))).toEqualTypeOf<
+  it('should bind to Except of the inner type', () => {
+    expectTypeOf(value.bind((n) => Except.ok(n > 0))).toEqualTypeOf<
       Except<boolean>
     >()
     expectTypeOf(value.bind((n) => Except.ok(String(n)))).toEqualTypeOf<

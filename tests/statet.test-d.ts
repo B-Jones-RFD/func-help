@@ -50,9 +50,9 @@ describe('StateT methods', () => {
     >()
   })
 
-  it('flatMap infers the new value type', () => {
+  it('bind infers the new value type', () => {
     expectTypeOf(
-      st.flatMap((n) => StateT.of<number, boolean>(n > 0, ofEither))
+      st.bind((n) => StateT.of<number, boolean>(n > 0, ofEither))
     ).toEqualTypeOf<StateT<number, boolean>>()
   })
 
@@ -77,8 +77,8 @@ describe('StateT methods', () => {
     expectTypeOf(st.map(String).exec(0)).toEqualTypeOf<Monad<number>>()
   })
 
-  it('flatMap rejects a step with a different state type', () => {
+  it('bind rejects a step with a different state type', () => {
     // @ts-expect-error the next step must share the state type
-    st.flatMap(() => StateT.of<string, number>(1, ofEither))
+    st.bind(() => StateT.of<string, number>(1, ofEither))
   })
 })

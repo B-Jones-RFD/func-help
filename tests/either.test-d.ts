@@ -45,9 +45,9 @@ describe('Either operations', () => {
     >()
   })
 
-  it('should type flatMap with the new Right type', () => {
+  it('should type bind with the new Right type', () => {
     expectTypeOf(
-      e.flatMap((n) => Either.right<boolean, string>(n > 0))
+      e.bind((n) => Either.right<boolean, string>(n > 0))
     ).toEqualTypeOf<Either<string, boolean>>()
   })
 

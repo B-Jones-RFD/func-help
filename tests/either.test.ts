@@ -63,7 +63,7 @@ describe('Either', () => {
   }
 
   it('should pass with correct data', () => {
-    const program = parseNumber('10').flatMap(reciprocal)
+    const program = parseNumber('10').bind(reciprocal)
     const expected = 'Reciprocal is 0.1'
     const result = program.fold(
       (err) => `Error: ${err}`,
@@ -73,7 +73,7 @@ describe('Either', () => {
   })
 
   it('should error with invalid number', () => {
-    const program = parseNumber('0').flatMap(reciprocal)
+    const program = parseNumber('0').bind(reciprocal)
     const expected = 'Error: division by zero'
     const result = program.fold(
       (err) => `Error: ${err}`,
@@ -83,7 +83,7 @@ describe('Either', () => {
   })
 
   it('should error with invalid data', () => {
-    const program = parseNumber('a').flatMap(reciprocal)
+    const program = parseNumber('a').bind(reciprocal)
     const expected = "Error: 'a' is not a number"
     const result = program.fold(
       (err) => `Error: ${err}`,
@@ -186,15 +186,27 @@ describe('Either extractors', () => {
 })
 
 describe('Either.bind', () => {
-  it('gives the same result as flatMap on both branches', () => {
-    fc.assert(
-      fc.property(
-        arbEither,
-        fc.func<[number], Either<string, number>>(arbEither),
-        (m, k) =>
-          JSON.stringify(view(m.bind(k))) === JSON.stringify(view(m.flatMap(k)))
-      )
-    )
+  const half = (n: number): Either<string, number> =>
+    n % 2 === 0 ? Either.right(n / 2) : Either.left('odd')
+
+  it('chains a step on a Right', () => {
+    expect(view(Either.right<number, string>(4).bind(half))).toStrictEqual([
+      'right',
+      2,
+    ])
+    expect(view(Either.right<number, string>(3).bind(half))).toStrictEqual([
+      'left',
+      'odd',
+    ])
+  })
+
+  it('passes a Left through without calling f', () => {
+    const f = vi.fn(half)
+    expect(view(Either.left<string, number>('e').bind(f))).toStrictEqual([
+      'left',
+      'e',
+    ])
+    expect(f).not.toHaveBeenCalled()
   })
 })
 
@@ -215,10 +227,10 @@ describe('Either throw behaviour', () => {
     expect(result.isLeft()).toBe(true)
   })
 
-  it('flatMap lets a throw from f propagate from the call', () => {
+  it('bind lets a throw from f propagate from the call', () => {
     const boom = new Error('boom')
     expect(() =>
-      Either.right<number, string>(1).flatMap((): Either<string, number> => {
+      Either.right<number, string>(1).bind((): Either<string, number> => {
         throw boom
       })
     ).toThrow(boom)

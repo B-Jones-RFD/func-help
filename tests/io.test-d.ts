@@ -30,19 +30,14 @@ describe('IO types', () => {
     })
   })
 
-  it('should type flatMap by the IO that f returns', () => {
-    const io = IO.of(1).flatMap((n) => IO.of(n > 0))
+  it('should type bind by the IO that f returns', () => {
+    const io = IO.of(1).bind((n) => IO.of(n > 0))
     expectTypeOf(io).toEqualTypeOf<IO<boolean>>()
   })
 
-  it('should reject a flatMap f that does not return an IO', () => {
+  it('should reject a bind f that does not return an IO', () => {
     // @ts-expect-error f must return an IO
-    IO.of(1).flatMap((n) => n)
-  })
-
-  it('should type bind as flatMap', () => {
-    const io = IO.of(1).bind((n) => IO.of(String(n)))
-    expectTypeOf(io).toEqualTypeOf<IO<string>>()
+    IO.of(1).bind((n) => n)
   })
 
   it('should keep the value type through tap', () => {

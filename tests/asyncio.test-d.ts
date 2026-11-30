@@ -16,14 +16,9 @@ describe('AsyncIO types', () => {
     >()
   })
 
-  it('should type flatMap as the AsyncIO the function returns', () => {
-    const io = AsyncIO.of(1).flatMap((n) => AsyncIO.of(n > 0))
+  it('should type bind as the AsyncIO the function returns', () => {
+    const io = AsyncIO.of(1).bind((n) => AsyncIO.of(n > 0))
     expectTypeOf(io).toEqualTypeOf<AsyncIO<boolean>>()
-  })
-
-  it('should type bind as flatMap', () => {
-    const io = AsyncIO.of(1).bind((n) => AsyncIO.of(String(n)))
-    expectTypeOf(io).toEqualTypeOf<AsyncIO<string>>()
   })
 
   it('should keep the value type through tap', () => {

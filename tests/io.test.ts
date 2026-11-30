@@ -24,7 +24,7 @@ describe('IO', () => {
 
   const showTime: IO<Unit> = now
     .map((date) => date.toISOString())
-    .flatMap(putStrLn)
+    .bind(putStrLn)
 
   it('should pass with correct data', () => {
     showTime.run()
@@ -60,11 +60,11 @@ describe('IO laziness', () => {
     expect(f).not.toHaveBeenCalled()
   })
 
-  it('should not run the effect or f when built with flatMap', () => {
+  it('should not run the effect or f when built with bind', () => {
     const effect = vi.fn(() => 1)
     const inner = vi.fn(() => 2)
     const f = vi.fn(() => IO.from(inner))
-    IO.from(effect).flatMap(f)
+    IO.from(effect).bind(f)
     expect(effect).not.toHaveBeenCalled()
     expect(f).not.toHaveBeenCalled()
     expect(inner).not.toHaveBeenCalled()
@@ -90,7 +90,7 @@ describe('IO laziness', () => {
     const inner = vi.fn(() => 10)
     const k = vi.fn((n: number) => IO.from(inner).map((m) => m + n))
     const sideEffect = vi.fn()
-    const io = IO.from(effect).map(f).flatMap(k).tap(sideEffect)
+    const io = IO.from(effect).map(f).bind(k).tap(sideEffect)
 
     expect(io.run()).toBe(12)
     for (const fn of [effect, f, k, inner, sideEffect]) {
@@ -161,18 +161,16 @@ describe('IO.map', () => {
   })
 })
 
-describe('IO.flatMap', () => {
+describe('IO.bind', () => {
   it('should run the IO that f returns', () => {
     expect(
       IO.of(2)
-        .flatMap((n) => IO.from(() => n + 5))
+        .bind((n) => IO.from(() => n + 5))
         .run()
     ).toBe(7)
   })
-})
 
-describe('IO.bind', () => {
-  it('should behave as flatMap', () => {
+  it('should pass the value to f', () => {
     expect(
       IO.of(2)
         .bind((n) => IO.of(`n=${n}`))
@@ -226,8 +224,8 @@ describe('IO throws', () => {
     expect(() => io.run()).toThrow(error)
   })
 
-  it('should throw from run, not from flatMap, when f throws', () => {
-    const io = IO.of(1).flatMap((): IO<number> => throwing())
+  it('should throw from run, not from bind, when f throws', () => {
+    const io = IO.of(1).bind((): IO<number> => throwing())
     expect(() => io.run()).toThrow(error)
   })
 

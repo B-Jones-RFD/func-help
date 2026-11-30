@@ -25,7 +25,7 @@ import type { Monad, StatePair } from '../types.js'
  *
  * A throw in a caller-supplied function surfaces when the StateT is run
  * (`run()`, `eval()` or `exec()`), the way the wrapped monad surfaces a throw
- * from its own `map`/`flatMap`: at once for Either or Except, or when the
+ * from its own `map`/`bind`: at once for Either or Except, or when the
  * returned IO is run.
  *
  * @typeParam S The state type.
@@ -48,9 +48,9 @@ import type { Monad, StatePair } from '../types.js'
  *   StateT.lift<number, void>(ofEither(console.log(msg)), ofEither)
  *
  * const program = increment
- *   .flatMap(() => log('incremented'))
- *   .flatMap(() => increment)
- *   .flatMap(() => getCount)
+ *   .bind(() => log('incremented'))
+ *   .bind(() => increment)
+ *   .bind(() => getCount)
  *
  * // `run` returns the bare `Monad` interface; cast to the monad you wrapped.
  * const result = program.run(0) as Either<string, StatePair<number, number>>
@@ -136,28 +136,35 @@ export class StateT<S, A> {
    * Chain a stateful step that depends on the value, passing it the state this
    * step left.
    * If `f` throws, the error surfaces when the StateT is run, as the wrapped
-   * monad's `flatMap` surfaces it.
+   * monad's `bind` surfaces it.
    *
    * Haskell's `>>=`.
    *
    * @typeParam B New value type
    * @param f - The next step, given this step's value.
    * @returns A StateT that runs this step, then the one `f` returns.
-   * @deprecated Use {@link bind} instead, which is the same
-   *   operation (Haskell's `>>=`). `flatMap` is removed in 0.6.0.
+   * @example
+   * import {
+   *   Either,
+   *   StateT,
+   *   type Monad,
+   *   type StatePair,
+   * } from '@b-jones-rfd/func-help'
+   *
+   * const ofEither = <T>(t: T): Monad<T> => Either.of(t)
+   *
+   * const tenfold = StateT.get<number>(ofEither).bind((n) =>
+   *   StateT.put<number>(n * 10, ofEither)
+   * )
+   * const result = tenfold.run(3) as Either<string, StatePair<number, void>>
+   * // Right([undefined, 30])
    */
-  flatMap<B>(f: (a: A) => StateT<S, B>): StateT<S, B> {
+  bind<B>(f: (a: A) => StateT<S, B>): StateT<S, B> {
     return new StateT(
-      (s0) => this.runStateT(s0).flatMap(([a, s1]) => f(a).runStateT(s1)),
+      (s0) => this.runStateT(s0).bind(([a, s1]) => f(a).runStateT(s1)),
       this.Mof
     )
   }
-
-  /**
-   * Alias of {@link flatMap}. If `f` throws, the error surfaces when the
-   * StateT is run, as the wrapped monad's `flatMap` surfaces it.
-   */
-  bind = this.flatMap
 
   /**
    * Make a StateT that returns the current state without modifying it.

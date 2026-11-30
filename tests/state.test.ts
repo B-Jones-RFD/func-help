@@ -24,6 +24,10 @@ describe('State laws', () => {
 })
 
 describe('State.of', () => {
+  it('yields the value and leaves the state unchanged', () => {
+    expect(State.of<number, string>('a').run(5)).toStrictEqual(['a', 5])
+  })
+
   it('works when called detached from the class', () => {
     const of = State.of
     expect(of<number, number>(1).run(0)).toStrictEqual([1, 0])
@@ -47,7 +51,7 @@ describe('State', () => {
   const increment = State.modify<CounterState>((n) => n + 1)
   const getCount = State.get<CounterState>()
 
-  const program = increment.flatMap(() => increment).flatMap(() => getCount)
+  const program = increment.bind(() => increment).bind(() => getCount)
 
   it('should pass with correct data', () => {
     const expected = 2
@@ -58,19 +62,13 @@ describe('State', () => {
   })
 })
 
-describe('State.return', () => {
-  it('yields the value and leaves the state unchanged', () => {
-    expect(State.return<number, string>('a').run(5)).toStrictEqual(['a', 5])
-  })
-})
-
 describe('State.put', () => {
   it('replaces the state and yields undefined', () => {
     expect(State.put<number>(9).run(5)).toStrictEqual([undefined, 9])
   })
 
   it('ignores the incoming state', () => {
-    const program = State.modify<number>((n) => n * 100).flatMap(() =>
+    const program = State.modify<number>((n) => n * 100).bind(() =>
       State.put<number>(3)
     )
     expect(program.exec(5)).toBe(3)
@@ -92,27 +90,23 @@ describe('State.gets', () => {
 describe('State.map', () => {
   it('transforms the value and keeps the state from the source', () => {
     const program = State.modify<number>((n) => n + 1)
-      .flatMap(() => State.get<number>())
+      .bind(() => State.get<number>())
       .map((n) => n * 10)
     expect(program.run(1)).toStrictEqual([20, 2])
   })
 })
 
 describe('State.bind', () => {
-  it('behaves like flatMap, threading the state into the next step', () => {
-    const viaBind = State.get<number>().bind((n) =>
+  it('threads the state into the next step', () => {
+    const program = State.get<number>().bind((n) =>
       State.put<number>(n + 5).map(() => n)
     )
-    const viaFlatMap = State.get<number>().flatMap((n) =>
-      State.put<number>(n + 5).map(() => n)
-    )
-    expect(viaBind.run(2)).toStrictEqual([2, 7])
-    expect(viaBind.run(2)).toStrictEqual(viaFlatMap.run(2))
+    expect(program.run(2)).toStrictEqual([2, 7])
   })
 })
 
 describe('State.eval and State.exec', () => {
-  const program = State.modify<number>((n) => n + 3).flatMap(() =>
+  const program = State.modify<number>((n) => n + 3).bind(() =>
     State.gets<number, string>((n) => `n=${n}`)
   )
 
@@ -173,9 +167,9 @@ describe('State throw behaviour', () => {
     expect(() => program.run(0)).toThrow(boom)
   })
 
-  it('throws a flatMap continuation error from run, not when built', () => {
+  it('throws a bind continuation error from run, not when built', () => {
     const f = vi.fn(thrower)
-    const program = State.of<number, number>(1).flatMap(f)
+    const program = State.of<number, number>(1).bind(f)
     expect(f).not.toHaveBeenCalled()
     expect(() => program.run(0)).toThrow(boom)
   })

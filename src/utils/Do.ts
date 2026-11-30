@@ -12,7 +12,7 @@ import type { Monad } from '../types.js'
  * Runs a generator function as a monadic `do` block.
  *
  * You yield monadic values inside a generator, and the helper stitches the
- * `flatMap` / `map` calls together. It stays generic by taking the underlying
+ * `bind` / `map` calls together. It stays generic by taking the underlying
  * monad's `of` up front, because `Monad<T>` has no static `of` to call.
  *
  * The result is typed `Monad<A>`, because the helper cannot know which monad
@@ -25,7 +25,7 @@ import type { Monad } from '../types.js'
  * Unlike Haskell, the compiler does not check that every monad yielded in one
  * block is the same kind as `of` builds; mixing kinds fails at run time.
  *
- * A throw in the generator surfaces the way the underlying monad surfaces a throw in `flatMap`: from `run()` for IO or State, as a rejection of `run()`'s promise for AsyncIO, and from the `Do` call itself for Either or Except.
+ * A throw in the generator surfaces the way the underlying monad surfaces a throw in `bind`: from `run()` for IO or State, as a rejection of `run()`'s promise for AsyncIO, and from the `Do` call itself for Either or Except.
  *
  * @category Do
  * @example
@@ -47,7 +47,7 @@ export class Do {
    *
    * The block's monad comes from `of`, not from the yielded values, so a
    * block that yields nothing still has a monad to return.
-   * If `gen` throws, the error surfaces as the underlying monad's `flatMap` surfaces it.
+   * If `gen` throws, the error surfaces as the underlying monad's `bind` surfaces it.
    *
    * @typeParam A - The value the generator returns.
    * @param of - The underlying monad's `of`, used to start the block and wrap
@@ -76,11 +76,11 @@ export class Do {
     ): Monad<A> =>
       result.done
         ? of(result.value)
-        : result.value.flatMap((val) => step(iterator, iterator.next(val)))
+        : result.value.bind((val) => step(iterator, iterator.next(val)))
 
     // Start the generator inside the monad, so a lazy monad (IO, State) runs
     // none of the block until it is run, and each run gets its own iterator.
-    return of(undefined).flatMap(() => {
+    return of(undefined).bind(() => {
       const iterator = gen()
       return step(iterator, iterator.next())
     })
