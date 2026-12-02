@@ -381,3 +381,30 @@ export const readerDoAnnotated: Reader<FloorEnv, string> = Reader.do<
   yield* logOnly('start')
   return yield* Reader.asks((env: { baseUrl: string }): string => env.baseUrl)
 })
+
+// Variance, as callers see it through the published declarations. Each
+// directive marks an assignment that must not compile.
+export const ioWiden: IO<string> = IO.of<'a'>('a')
+// @ts-expect-error an IO<string> may produce something other than 'a'
+export const ioNarrow: IO<'a'> = IO.of<string>('a')
+export const stateWidenValue: State<number, string> = State.of<number, 'a'>('a')
+// @ts-expect-error a State<number, string> may produce something other than 'a'
+export const stateNarrowValue: State<number, 'a'> = State.of<number, string>(
+  'a'
+)
+// @ts-expect-error a State<'a', …> can't take any string as its state
+export const stateWidenState: State<string, number> = State.of<'a', number>(1)
+// @ts-expect-error a State<string, …> may leave a state other than 'a'
+export const stateNarrowState: State<'a', number> = State.of<string, number>(1)
+export const readerWidenValue: Reader<FloorEnv, string> = Reader.of<
+  FloorEnv,
+  'a'
+>('a')
+// @ts-expect-error a Reader<FloorEnv, string> may produce something other than 'a'
+export const readerNarrowValue: Reader<FloorEnv, 'a'> = Reader.of<
+  FloorEnv,
+  string
+>('a')
+// @ts-expect-error a Reader<FloorEnv, …> needs more than { log } supplies
+export const readerWidenEnv: Reader<{ log: (msg: string) => void }, FloorEnv> =
+  Reader.ask<FloorEnv>()

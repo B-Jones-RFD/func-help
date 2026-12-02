@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
-import { Do, Reader } from '../src/index.js'
-import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import { Do, IO, Reader } from '../src/index.js'
+import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 type Env = { baseUrl: string; debug: boolean }
 const env: Env = { baseUrl: 'https://api.test', debug: false }
@@ -266,5 +266,105 @@ describe('Reader.of detached', () => {
     }) as Reader<number, number>
     expect(program.run(10)).toBe(11)
     expect(program.run(20)).toBe(21)
+  })
+})
+
+describe('Reader at depth', () => {
+  type N = { n: number }
+
+  it('runs DEPTH chained maps', () => {
+    let r = Reader.of<N, number>(0)
+    for (let i = 0; i < DEPTH; i++) r = r.map((k) => k + 1)
+    expect(r.run({ n: 0 })).toBe(DEPTH)
+  })
+
+  it('runs a recursive bind loop DEPTH deep', () => {
+    const loop = (k: number): Reader<N, number> =>
+      k === 0
+        ? Reader.asks((e: N) => e.n)
+        : Reader.of<N, number>(k).bind(() => loop(k - 1).map((x) => x + 1))
+    expect(loop(DEPTH).run({ n: 0 })).toBe(DEPTH)
+  })
+
+  it('runs DEPTH nested local calls', () => {
+    let r = Reader.asks((e: N) => e.n)
+    for (let i = 0; i < DEPTH; i++) r = r.local((e: N) => ({ n: e.n + 1 }))
+    expect(r.run({ n: 0 })).toBe(DEPTH)
+  })
+
+  it('restores the environment after each local scope at depth', () => {
+    const original: N = { n: 0 }
+    let r = Reader.of<N, number>(0)
+    for (let i = 0; i < DEPTH; i++)
+      r = r.bind((count) =>
+        Reader.asks((e: N) => e.n)
+          .local((e: N) => ({ n: e.n + 1 }))
+          .bind((inner) =>
+            Reader.ask<N>().map((e) => (e === original ? count + inner : -1))
+          )
+      )
+    expect(r.run(original)).toBe(DEPTH)
+  })
+
+  it('runs a Reader.do block that yields DEPTH times', () => {
+    const r = Reader.do(function* () {
+      let sum = 0
+      for (let i = 0; i < DEPTH; i++) sum += yield* Reader.asks((e: N) => e.n)
+      return sum
+    })
+    expect(r.run({ n: 1 })).toBe(DEPTH)
+  })
+
+  it('runs a recursive Reader.do loop DEPTH deep', () => {
+    const loop = (k: number): Reader<N, number> =>
+      Reader.do(function* () {
+        const step = yield* Reader.asks((e: N) => e.n)
+        if (k === 0) return 0
+        const rest = yield* loop(k - 1)
+        return rest + step
+      })
+    expect(loop(DEPTH).run({ n: 1 })).toBe(DEPTH)
+  })
+
+  it('runs nothing while a deep chain is built, and every step again on each run', () => {
+    let calls = 0
+    let r = Reader.asks((e: N) => e.n)
+    for (let i = 0; i < DEPTH; i++)
+      r = r.map((k) => {
+        calls++
+        return k + 1
+      })
+    expect(calls).toBe(0)
+    expect(r.run({ n: 0 })).toBe(DEPTH)
+    expect(r.run({ n: 1 })).toBe(DEPTH + 1)
+    expect(calls).toBe(2 * DEPTH)
+  })
+
+  it('throws the same error object from run when the bottom of a deep loop throws', () => {
+    const boom = new Error('boom')
+    const loop = (k: number): Reader<N, number> =>
+      k === 0
+        ? Reader.asks((): number => {
+            throw boom
+          })
+        : Reader.of<N, number>(k).bind(() => loop(k - 1))
+    let caught: unknown
+    try {
+      loop(DEPTH).run({ n: 0 })
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBe(boom)
+  })
+})
+
+describe('Reader.bind with a monad of another kind', () => {
+  it('throws a TypeError from run when a bind step returns something other than a Reader', () => {
+    const r = Reader.of<Env, number>(1).bind(
+      () => IO.of(2) as unknown as Reader<Env, number>
+    )
+    expect(() => r.run(env)).toThrow(
+      new TypeError('Reader#bind: f must return a Reader')
+    )
   })
 })

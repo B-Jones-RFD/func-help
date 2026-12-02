@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
-import { Do, State } from '../src/index.js'
-import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import { Do, IO, State } from '../src/index.js'
+import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const arbState: fc.Arbitrary<State<number, number>> = fc.oneof(
   fc.integer().map((n) => State.of<number, number>(n)),
@@ -217,5 +217,104 @@ describe('State.do', () => {
       throw boom
     })
     expect(() => prog.run(0)).toThrow(boom)
+  })
+})
+
+describe('State at depth', () => {
+  const countdown = (n: number): State<number, void> =>
+    n === 0
+      ? State.of(undefined)
+      : State.modify<number>((s) => s + 1).bind(() => countdown(n - 1))
+
+  it('runs a recursive modify-and-bind loop DEPTH deep', () => {
+    expect(countdown(DEPTH).exec(0)).toBe(DEPTH)
+  })
+
+  it('runs DEPTH chained maps', () => {
+    let st = State.of<number, number>(0)
+    for (let i = 0; i < DEPTH; i++) st = st.map((n) => n + 1)
+    expect(st.eval(0)).toBe(DEPTH)
+  })
+
+  it('runs DEPTH chained binds built in a loop', () => {
+    let st = State.of<number, number>(0)
+    for (let i = 0; i < DEPTH; i++)
+      st = st.bind((n) => State.modify<number>((s) => s + 1).map(() => n + 1))
+    expect(st.run(0)).toStrictEqual([DEPTH, DEPTH])
+  })
+
+  it('gives the same pair from run, eval, exec and toFunction at depth', () => {
+    const st = countdown(DEPTH).bind(() => State.get<number>())
+    expect(st.run(0)).toStrictEqual([DEPTH, DEPTH])
+    expect(st.eval(0)).toBe(DEPTH)
+    expect(st.exec(0)).toBe(DEPTH)
+    expect(st.toFunction()(0)).toStrictEqual([DEPTH, DEPTH])
+  })
+
+  it('runs a State.do block that yields DEPTH times', () => {
+    const st = State.do(function* () {
+      for (let i = 0; i < DEPTH; i++) yield* State.modify<number>((s) => s + 1)
+      return yield* State.get<number>()
+    })
+    expect(st.run(0)).toStrictEqual([DEPTH, DEPTH])
+  })
+
+  it('runs a recursive State.do loop DEPTH deep', () => {
+    const loop = (n: number): State<number, number> =>
+      State.do(function* () {
+        if (n === 0) return yield* State.get<number>()
+        yield* State.modify<number>((s) => s + 1)
+        return yield* loop(n - 1)
+      })
+    expect(loop(DEPTH).eval(0)).toBe(DEPTH)
+  })
+
+  it('runs nothing while a deep chain is built, and every step again on each run', () => {
+    let calls = 0
+    let st = State.of<number, void>(undefined)
+    for (let i = 0; i < DEPTH; i++)
+      st = st.bind(() =>
+        State.modify<number>((s) => {
+          calls++
+          return s + 1
+        })
+      )
+    expect(calls).toBe(0)
+    expect(st.exec(0)).toBe(DEPTH)
+    expect(st.exec(0)).toBe(DEPTH)
+    expect(calls).toBe(2 * DEPTH)
+  })
+
+  it('throws the same error object from run, eval and exec when the bottom of a deep loop throws', () => {
+    const boom = new Error('boom')
+    const loop = (n: number): State<number, void> =>
+      n === 0
+        ? State.modify<number>(() => {
+            throw boom
+          })
+        : State.modify<number>((s) => s + 1).bind(() => loop(n - 1))
+    const st = loop(DEPTH)
+    const caught = (run: () => unknown): unknown => {
+      try {
+        run()
+      } catch (e) {
+        return e
+      }
+      return undefined
+    }
+    expect(caught(() => st.run(0))).toBe(boom)
+    expect(caught(() => st.eval(0))).toBe(boom)
+    expect(caught(() => st.exec(0))).toBe(boom)
+  })
+})
+
+describe('State.bind with a monad of another kind', () => {
+  it('throws a TypeError from run when a bind step returns something other than a State', () => {
+    const st = State.of<number, number>(1).bind(
+      () => IO.of(2) as unknown as State<number, number>
+    )
+    expect(() => st.run(0)).toThrow(
+      new TypeError('State#bind: f must return a State')
+    )
   })
 })

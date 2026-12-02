@@ -1,7 +1,7 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fc from 'fast-check'
-import { type Unit, type Except, IO } from '../src/index.js'
-import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import { type Unit, type Except, IO, State } from '../src/index.js'
+import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 describe('IO', () => {
   const spyOnLog = () =>
@@ -464,5 +464,194 @@ describe('IO many-values laws', () => {
         )
       })
     )
+  })
+})
+
+describe('IO at depth', () => {
+  const countdown = (n: number): IO<number> =>
+    n === 0 ? IO.of(0) : IO.of(n).bind(() => countdown(n - 1))
+  const countup = (n: number): IO<number> =>
+    n === 0 ? IO.of(0) : IO.of(n).bind(() => countup(n - 1).map((k) => k + 1))
+
+  it('runs a recursive bind loop DEPTH deep', () => {
+    expect(countdown(DEPTH).run()).toBe(0)
+    expect(countup(DEPTH).run()).toBe(DEPTH)
+  })
+
+  it('runs DEPTH chained maps', () => {
+    let io = IO.of(0)
+    for (let i = 0; i < DEPTH; i++) io = io.map((n) => n + 1)
+    expect(io.run()).toBe(DEPTH)
+  })
+
+  it('runs DEPTH chained binds built in a loop', () => {
+    let io = IO.of(0)
+    for (let i = 0; i < DEPTH; i++) io = io.bind((n) => IO.of(n + 1))
+    expect(io.run()).toBe(DEPTH)
+  })
+
+  it('runs DEPTH chained taps, calling each once', () => {
+    let calls = 0
+    let io = IO.of('a')
+    for (let i = 0; i < DEPTH; i++)
+      io = io.tap(() => {
+        calls++
+      })
+    expect(io.run()).toBe('a')
+    expect(calls).toBe(DEPTH)
+  })
+
+  it('runs an IO.do block that yields DEPTH times', () => {
+    const io = IO.do(function* () {
+      let sum = 0
+      for (let i = 0; i < DEPTH; i++) sum += yield* IO.of(1)
+      return sum
+    })
+    expect(io.run()).toBe(DEPTH)
+  })
+
+  it('runs a recursive IO.do loop DEPTH deep', () => {
+    const loop = (n: number): IO<number> =>
+      IO.do(function* () {
+        if (n === 0) return 0
+        const rest = yield* loop(n - 1)
+        return rest + 1
+      })
+    expect(loop(DEPTH).run()).toBe(DEPTH)
+  })
+
+  it('runs nothing while a deep chain is built, and every step again on each run', () => {
+    let effects = 0
+    let steps = 0
+    let io = IO.from(() => {
+      effects++
+      return 0
+    })
+    for (let i = 0; i < DEPTH; i++)
+      io = io.map((n) => {
+        steps++
+        return n + 1
+      })
+    expect(effects).toBe(0)
+    expect(steps).toBe(0)
+    io.run()
+    io.run()
+    expect(effects).toBe(2)
+    expect(steps).toBe(2 * DEPTH)
+  })
+
+  describe('when the bottom of a deep loop throws', () => {
+    const error = new Error('boom')
+    const throwing = (): never => {
+      throw error
+    }
+    const loop = (n: number): IO<number> =>
+      n === 0 ? IO.from(throwing) : IO.of(n).bind(() => loop(n - 1))
+
+    it('throws the same error object from run', () => {
+      let caught: unknown
+      try {
+        loop(DEPTH).run()
+      } catch (e) {
+        caught = e
+      }
+      expect(caught).toBe(error)
+    })
+
+    it('lets attempt capture it', () => {
+      const result = loop(DEPTH).attempt().run()
+      expect(
+        result.fold(
+          (e) => e,
+          () => undefined
+        )
+      ).toBe(error)
+    })
+  })
+})
+
+describe('IO.bind with a monad of another kind', () => {
+  it('throws a TypeError from run when a bind step returns something other than an IO', () => {
+    const io = IO.of(1).bind(() => State.of(2) as unknown as IO<number>)
+    expect(() => io.run()).toThrow(
+      new TypeError('IO#bind: f must return an IO')
+    )
+  })
+})
+
+describe('IO.attempt at depth', () => {
+  const error = new Error('boom')
+  const throwing = (): never => {
+    throw error
+  }
+  type View = readonly ['failed', unknown] | readonly ['ok', unknown]
+  const view = (e: Except<unknown>) =>
+    e.fold<View>(
+      (err) => ['failed', err],
+      (a) => ['ok', a]
+    )
+
+  it('runs a recursive loop with attempt at every step DEPTH deep, and a throw at the bottom comes back failed under DEPTH ok layers', () => {
+    const loop = (n: number): IO<Except<unknown>> => {
+      const io: IO<unknown> =
+        n === 0 ? IO.from(throwing) : IO.of(n).bind(() => loop(n - 1))
+      return io.attempt()
+    }
+    let layer = view(loop(DEPTH).run())
+    let okLayers = 0
+    while (layer[0] === 'ok') {
+      okLayers++
+      layer = view(layer[1] as Except<unknown>)
+    }
+    expect(okLayers).toBe(DEPTH)
+    expect(layer[1]).toBe(error)
+  })
+
+  it('runs a chain of DEPTH map(…).attempt() steps', () => {
+    let io: IO<number> = IO.of(0)
+    for (let i = 0; i < DEPTH; i++)
+      io = io
+        .map((n) => n + 1)
+        .attempt()
+        .map((e) =>
+          e.fold(
+            () => -1,
+            (n) => n
+          )
+        )
+    expect(io.run()).toBe(DEPTH)
+  })
+
+  it('lets the innermost of nested attempts catch', () => {
+    const io = IO.of(1).map(throwing).attempt().map(view).attempt()
+    expect(view(io.run())).toStrictEqual(['ok', ['failed', error]])
+  })
+
+  it('carries on with the steps after an attempt once it captures a throw', () => {
+    const io = IO.from(throwing).attempt().map(view)
+    expect(io.run()).toStrictEqual(['failed', error])
+  })
+})
+
+describe('IO.traverse and IO.sequence at depth', () => {
+  it('runs a loop that recurses through IO.traverse DEPTH deep', () => {
+    const page = (n: number): IO<number> =>
+      n === 0
+        ? IO.of(0)
+        : IO.traverse([n], () => page(n - 1)).map((xs) => (xs[0] as number) + 1)
+    expect(page(DEPTH).run()).toBe(DEPTH)
+  })
+
+  it('runs a loop that recurses through IO.sequence DEPTH deep', () => {
+    const page = (n: number): IO<number> =>
+      n === 0
+        ? IO.of(0)
+        : IO.sequence([IO.of(n).bind(() => page(n - 1))]).map(([x]) => x + 1)
+    expect(page(DEPTH).run()).toBe(DEPTH)
+  })
+
+  it('traverses DEPTH items in order', () => {
+    const items = Array.from({ length: DEPTH }, (_, i) => i)
+    expect(IO.traverse(items, (i) => IO.of(i)).run()).toStrictEqual(items)
   })
 })

@@ -9,6 +9,25 @@
 import type { Monad, StatePair } from '../types.js'
 import { Do } from '../utils/Do.js'
 
+// The kinds of step a State is built from. `run` walks them in a loop,
+// threading the state, so a chain of any depth runs without one stack frame
+// per step. Every kind from MAP up holds its source State in `a`, which is how
+// the loop finds the first step of a chain.
+/** `a` is the value. */
+const PURE = 0
+/** No operands: the value is the state. */
+const GET = 1
+/** `a` is the new state. */
+const PUT = 2
+/** `a` is the function from the state to the next state. */
+const MODIFY = 3
+/** `a` is the function from the state to the value. */
+const GETS = 4
+/** `a` is the source State, `b` the function applied to its value. */
+const MAP = 5
+/** `a` is the source State, `b` the function that gives the next State. */
+const BIND = 6
+
 /**
  * A computation that takes a state of type `S` and yields a value of type `A`
  * together with the next state.
@@ -37,7 +56,9 @@ import { Do } from '../utils/Do.js'
  */
 export class State<S, A> implements Monad<A> {
   private constructor(
-    private readonly runState: (state: S) => StatePair<S, A>
+    private readonly tag: number,
+    private readonly a?: unknown,
+    private readonly b?: unknown
   ) {}
 
   /* -----------------------------------------------------------------------
@@ -59,7 +80,7 @@ export class State<S, A> implements Monad<A> {
    * State.of<number, string>('ok').run(5) // ['ok', 5]
    */
   static of<S, A>(value: A): State<S, A> {
-    return new State((s) => [value, s])
+    return new State<S, A>(PURE, value)
   }
 
   /* -----------------------------------------------------------------------
@@ -81,10 +102,7 @@ export class State<S, A> implements Monad<A> {
    * State.get<number>().map((n) => `count: ${n}`).eval(3) // 'count: 3'
    */
   map<B>(f: (a: A) => B): State<S, B> {
-    return new State((s0) => {
-      const [a, s1] = this.runState(s0)
-      return [f(a), s1]
-    })
+    return new State<S, B>(MAP, this, f)
   }
 
   /**
@@ -104,10 +122,7 @@ export class State<S, A> implements Monad<A> {
    * double.exec(4) // 8
    */
   bind<B>(f: (a: A) => State<S, B>): State<S, B> {
-    return new State((s0) => {
-      const [a, s1] = this.runState(s0)
-      return f(a).runState(s1)
-    })
+    return new State<S, B>(BIND, this, f)
   }
 
   /* -----------------------------------------------------------------------
@@ -123,13 +138,59 @@ export class State<S, A> implements Monad<A> {
    *
    * @param initial - The state to start from.
    * @returns The tuple `[result, finalState]`.
+   * @throws TypeError When a `bind` step returns a monad of another kind
+   *   instead of a `State`. The types rule this out; only an untyped
+   *   `Do.run`/`Do.with` or a cast can reach it.
    * @example
    * import { State } from '@b-jones-rfd/func-help'
    *
    * State.gets<number, boolean>((n) => n > 0).run(2) // [true, 2]
    */
   run(initial: S): StatePair<S, A> {
-    return this.runState(initial)
+    const continuations: State<S, unknown>[] = []
+    let current: State<S, unknown> = this
+    let state = initial
+    for (;;) {
+      // Descend to the first step, saving each step that follows it.
+      while (current.tag >= MAP) {
+        continuations.push(current)
+        current = current.a as State<S, unknown>
+      }
+      let value: unknown
+      switch (current.tag) {
+        case PURE:
+          value = current.a
+          break
+        case GET:
+          value = state
+          break
+        case PUT:
+          state = current.a as S
+          value = undefined
+          break
+        case MODIFY:
+          state = (current.a as (s: S) => S)(state)
+          value = undefined
+          break
+        default:
+          value = (current.a as (s: S) => unknown)(state)
+      }
+      // Apply the saved steps until a bind gives a new State to descend into.
+      for (;;) {
+        const step = continuations.pop()
+        if (step === undefined) return [value as A, state]
+        if (step.tag === MAP) {
+          value = (step.b as (a: unknown) => unknown)(value)
+        } else {
+          const next = (step.b as (a: unknown) => unknown)(value)
+          if (!(next instanceof State)) {
+            throw new TypeError('State#bind: f must return a State')
+          }
+          current = next
+          break
+        }
+      }
+    }
   }
 
   /**
@@ -139,13 +200,16 @@ export class State<S, A> implements Monad<A> {
    *
    * @param initial - The state to start from.
    * @returns The value the computation yields; the final state is dropped.
+   * @throws TypeError When a `bind` step returns a monad of another kind
+   *   instead of a `State`. The types rule this out; only an untyped
+   *   `Do.run`/`Do.with` or a cast can reach it.
    * @example
    * import { State } from '@b-jones-rfd/func-help'
    *
    * State.gets<string[], number>((xs) => xs.length).eval(['a', 'b']) // 2
    */
   eval(initial: S): A {
-    return this.runState(initial)[0]
+    return this.run(initial)[0]
   }
 
   /**
@@ -156,13 +220,16 @@ export class State<S, A> implements Monad<A> {
    *
    * @param initial - The state to start from.
    * @returns The final state; the value is dropped.
+   * @throws TypeError When a `bind` step returns a monad of another kind
+   *   instead of a `State`. The types rule this out; only an untyped
+   *   `Do.run`/`Do.with` or a cast can reach it.
    * @example
    * import { State } from '@b-jones-rfd/func-help'
    *
    * State.modify<number>((n) => n * 10).exec(3) // 30
    */
   exec(initial: S): S {
-    return this.runState(initial)[1]
+    return this.run(initial)[1]
   }
 
   /* -----------------------------------------------------------------------
@@ -170,12 +237,16 @@ export class State<S, A> implements Monad<A> {
    * -------------------------------------------------------------------- */
 
   /**
-   * Return the underlying state function, for callers that want to run it
-   * later or pass it where a plain function is expected.
+   * Return a function that runs the computation from a given state, for
+   * callers that want to run it later or pass it where a plain function is
+   * expected.
    *
    * Haskell's `runState` used unapplied, as a function `s -> (a, s)`.
    *
    * @returns A function from an initial state to `[result, finalState]`.
+   * @throws TypeError When a `bind` step returns a monad of another kind
+   *   instead of a `State`. The types rule this out; only an untyped
+   *   `Do.run`/`Do.with` or a cast can reach it.
    * @example
    * import { State } from '@b-jones-rfd/func-help'
    *
@@ -183,7 +254,7 @@ export class State<S, A> implements Monad<A> {
    * step(0) // [undefined, 1]
    */
   toFunction(): (state: S) => StatePair<S, A> {
-    return this.runState
+    return (state: S) => this.run(state)
   }
 
   /**
@@ -199,7 +270,7 @@ export class State<S, A> implements Monad<A> {
    * State.get<string>().eval('hello') // 'hello'
    */
   static get<S>(): State<S, S> {
-    return new State((s) => [s, s])
+    return new State<S, S>(GET)
   }
 
   /**
@@ -216,7 +287,7 @@ export class State<S, A> implements Monad<A> {
    * State.put(42).exec(0) // 42
    */
   static put<S>(newState: S): State<S, void> {
-    return new State(() => [undefined, newState])
+    return new State<S, void>(PUT, newState)
   }
 
   /**
@@ -234,7 +305,7 @@ export class State<S, A> implements Monad<A> {
    * State.modify<string[]>((xs) => [...xs, 'b']).exec(['a']) // ['a', 'b']
    */
   static modify<S>(f: (s: S) => S): State<S, void> {
-    return new State((s) => [undefined, f(s)])
+    return new State<S, void>(MODIFY, f)
   }
 
   /**
@@ -254,7 +325,7 @@ export class State<S, A> implements Monad<A> {
    * State.gets((u: User) => u.name).eval({ name: 'Ada', age: 36 }) // 'Ada'
    */
   static gets<S, A>(f: (s: S) => A): State<S, A> {
-    return new State((s) => [f(s), s])
+    return new State<S, A>(GETS, f)
   }
 
   /* -----------------------------------------------------------------------

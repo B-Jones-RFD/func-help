@@ -8,7 +8,23 @@
 import type { Monad } from '../types.js'
 import { Do } from '../utils/Do.js'
 import { Except } from './Except.js'
+import { toError } from '../utils/toError.js'
 import type { ValueOf } from '../utils/typeOf.js'
+
+// The kinds of step an IO is built from. `run` walks them in a loop, so a
+// chain of any depth runs without one stack frame per step. Every kind from
+// MAP up holds its source IO in `a`, which is how the loop finds the first
+// step of a chain.
+/** `a` is the value. */
+const PURE = 0
+/** `a` is the effect. */
+const SYNC = 1
+/** `a` is the source IO, `b` the function applied to its value. */
+const MAP = 2
+/** `a` is the source IO, `b` the function that gives the next IO. */
+const BIND = 3
+/** `a` is the source IO, whose throws this step captures. */
+const ATTEMPT = 4
 
 /**
  * A synchronous side effect that has not run yet.
@@ -39,7 +55,11 @@ import type { ValueOf } from '../utils/typeOf.js'
  * showTime.run() // lines now holds the ISO timestamp
  */
 export class IO<A> implements Monad<A> {
-  private constructor(private readonly effect: () => A) {}
+  private constructor(
+    private readonly tag: number,
+    private readonly a: unknown,
+    private readonly b?: unknown
+  ) {}
 
   /* -----------------------------------------------------------------------
    * Static constructors
@@ -60,7 +80,7 @@ export class IO<A> implements Monad<A> {
    * const three: number = IO.of(3).run() // 3
    */
   static of<A>(value: A): IO<A> {
-    return new IO(() => value)
+    return new IO<A>(PURE, value)
   }
 
   /**
@@ -78,7 +98,7 @@ export class IO<A> implements Monad<A> {
    * const ms: number = now.run()
    */
   static from<A>(effect: () => A): IO<A> {
-    return new IO(effect)
+    return new IO<A>(SYNC, effect)
   }
 
   /* -----------------------------------------------------------------------
@@ -92,13 +112,55 @@ export class IO<A> implements Monad<A> {
    * function is `unsafePerformIO`, so call `run()` only at the program's edge.
    *
    * @returns The value the effect produces.
+   * @throws TypeError When a `bind` step returns a monad of another kind
+   *   instead of an `IO`. The types rule this out; only an untyped
+   *   `Do.run`/`Do.with` or a cast can reach it.
    * @example
    * import { IO } from '@b-jones-rfd/func-help'
    *
    * const value: string = IO.of('hello').run() // 'hello'
    */
   run(): A {
-    return this.effect()
+    const continuations: IO<unknown>[] = []
+    let current: IO<unknown> = this
+    for (;;) {
+      try {
+        for (;;) {
+          // Descend to the first step, saving each step that follows it.
+          while (current.tag >= MAP) {
+            continuations.push(current)
+            current = current.a as IO<unknown>
+          }
+          let value =
+            current.tag === PURE ? current.a : (current.a as () => unknown)()
+          // Apply the saved steps until a bind gives a new IO to descend into.
+          for (;;) {
+            const step = continuations.pop()
+            if (step === undefined) return value as A
+            if (step.tag === MAP) {
+              value = (step.b as (a: unknown) => unknown)(value)
+            } else if (step.tag === ATTEMPT) {
+              value = Except.ok(value)
+            } else {
+              const next = (step.b as (a: unknown) => unknown)(value)
+              if (!(next instanceof IO)) {
+                throw new TypeError('IO#bind: f must return an IO')
+              }
+              current = next
+              break
+            }
+          }
+        }
+      } catch (e) {
+        // Drop the steps above the nearest attempt, which captures the throw;
+        // with no attempt left, the throw escapes run().
+        let step: IO<unknown> | undefined
+        do step = continuations.pop()
+        while (step !== undefined && step.tag !== ATTEMPT)
+        if (step === undefined) throw e
+        current = IO.of(Except.failed(toError(e)))
+      }
+    }
   }
 
   /**
@@ -119,7 +181,7 @@ export class IO<A> implements Monad<A> {
    *   .run() // 42
    */
   map<B>(f: (a: A) => B): IO<B> {
-    return new IO(() => f(this.effect()))
+    return new IO<B>(MAP, this, f)
   }
 
   /**
@@ -140,7 +202,7 @@ export class IO<A> implements Monad<A> {
    *   .run() // 3
    */
   bind<B>(f: (a: A) => IO<B>): IO<B> {
-    return new IO(() => f(this.effect()).run())
+    return new IO<B>(BIND, this, f)
   }
 
   /**
@@ -166,8 +228,7 @@ export class IO<A> implements Monad<A> {
    *   .run() // 7, and seen is [7]
    */
   tap(sideEffect: (a: A) => void): IO<A> {
-    return new IO(() => {
-      const val = this.effect()
+    return this.map((val) => {
       sideEffect(val)
       return val
     })
@@ -206,7 +267,7 @@ export class IO<A> implements Monad<A> {
    *   ) // 'failed: no config file'
    */
   attempt(): IO<Except<A>> {
-    return new IO(() => Except.tryCatch(() => this.run()))
+    return new IO<Except<A>>(ATTEMPT, this)
   }
 
   /* -----------------------------------------------------------------------
@@ -244,12 +305,18 @@ export class IO<A> implements Monad<A> {
     f: (item: T, index: number) => IO<A>
   ): IO<A[]> {
     const copy = Array.from(items)
-    return new IO(() => {
+    // Chain the items as bind steps, so the run loop runs them without a
+    // nested run() per item. Each run starts a fresh array.
+    return IO.of(undefined).bind(() => {
       const values: A[] = []
-      for (let i = 0; i < copy.length; i++) {
-        values.push(f(copy[i] as T, i).run())
-      }
-      return values
+      const from = (i: number): IO<A[]> =>
+        i === copy.length
+          ? IO.of(values)
+          : f(copy[i] as T, i).bind((a) => {
+              values.push(a)
+              return from(i + 1)
+            })
+      return from(0)
     })
   }
 

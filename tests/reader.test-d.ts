@@ -46,6 +46,13 @@ describe('Reader variance', () => {
     const widened: Reader<Env, string> = literal
     expectTypeOf(widened).toEqualTypeOf<Reader<Env, string>>()
   })
+
+  it('should reject a narrower value type', () => {
+    const wide = Reader.of<Env, string>('a')
+    // @ts-expect-error a Reader<Env, string> may produce something other than 'a'
+    const narrow: Reader<Env, 'a'> = wide
+    void narrow
+  })
 })
 
 describe('Reader.map and Reader.bind', () => {

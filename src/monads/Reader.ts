@@ -10,6 +10,28 @@
 import type { Monad } from '../types.js'
 import { Do } from '../utils/Do.js'
 
+// The kinds of step a Reader is built from. `run` walks them in a loop, so a
+// chain of any depth runs without one stack frame per step. Every kind from
+// LOCAL up holds its source Reader in `a`, which is how the loop finds the
+// first step of a chain.
+/** `a` is the value. */
+const PURE = 0
+/** No operands: the value is the environment. */
+const ASK = 1
+/** `a` is the function from the environment to the value. */
+const ASKS = 2
+/**
+ * Never built by a caller: a frame `run` saves on entering a `local` scope.
+ * `a` is the environment to put back when the scope ends.
+ */
+const RESTORE = 3
+/** `a` is the source Reader, `b` the function that gives its environment. */
+const LOCAL = 4
+/** `a` is the source Reader, `b` the function applied to its value. */
+const MAP = 5
+/** `a` is the source Reader, `b` the function that gives the next Reader. */
+const BIND = 6
+
 /**
  * A computation that needs an environment of type `R` and yields a value of
  * type `A`.
@@ -40,7 +62,11 @@ import { Do } from '../utils/Do.js'
  * // 'https://api.test/users'
  */
 export class Reader<in R, out A> implements Monad<A> {
-  private constructor(private readonly runReader: (env: R) => A) {}
+  private constructor(
+    private readonly tag: number,
+    private readonly a?: unknown,
+    private readonly b?: unknown
+  ) {}
 
   /* -----------------------------------------------------------------------
    * Static constructors
@@ -61,7 +87,7 @@ export class Reader<in R, out A> implements Monad<A> {
    * Reader.of<{ debug: boolean }, number>(3).run({ debug: true }) // 3
    */
   static of<R, A>(value: A): Reader<R, A> {
-    return new Reader(() => value)
+    return new Reader<R, A>(PURE, value)
   }
 
   /**
@@ -80,7 +106,7 @@ export class Reader<in R, out A> implements Monad<A> {
    * // { baseUrl: 'https://api.test' }
    */
   static ask<R>(): Reader<R, R> {
-    return new Reader((env: R) => env)
+    return new Reader<R, R>(ASK)
   }
 
   /**
@@ -100,7 +126,7 @@ export class Reader<in R, out A> implements Monad<A> {
    * baseUrl.run({ baseUrl: 'https://api.test' }) // 'https://api.test'
    */
   static asks<R, A>(f: (env: R) => A): Reader<R, A> {
-    return new Reader(f)
+    return new Reader<R, A>(ASKS, f)
   }
 
   /* -----------------------------------------------------------------------
@@ -124,7 +150,7 @@ export class Reader<in R, out A> implements Monad<A> {
    *   .run({ retries: 3 }) // 6
    */
   map<B>(f: (a: A) => B): Reader<R, B> {
-    return new Reader((env: R) => f(this.runReader(env)))
+    return new Reader<R, B>(MAP, this, f)
   }
 
   /**
@@ -150,7 +176,7 @@ export class Reader<in R, out A> implements Monad<A> {
    * // 'https://api.test/v2'
    */
   bind<B>(f: (a: A) => Reader<R, B>): Reader<R, B> {
-    return new Reader((env: R) => f(this.runReader(env)).runReader(env))
+    return new Reader<R, B>(BIND, this, f)
   }
 
   /* -----------------------------------------------------------------------
@@ -186,7 +212,7 @@ export class Reader<in R, out A> implements Monad<A> {
    * patient.run({ baseUrl: 'https://api.test', retries: 3 }) // 6
    */
   local<R2 = R>(f: (env: R2) => R): Reader<R2, A> {
-    return new Reader((env: R2) => this.runReader(f(env)))
+    return new Reader<R2, A>(LOCAL, this, f)
   }
 
   /* -----------------------------------------------------------------------
@@ -202,6 +228,9 @@ export class Reader<in R, out A> implements Monad<A> {
    *
    * @param env - The environment to run with.
    * @returns The value the computation yields.
+   * @throws TypeError When a `bind` step returns a monad of another kind
+   *   instead of a `Reader`. The types rule this out; only an untyped
+   *   `Do.run`/`Do.with` or a cast can reach it.
    * @example
    * import { Reader } from '@b-jones-rfd/func-help'
    *
@@ -211,7 +240,49 @@ export class Reader<in R, out A> implements Monad<A> {
    * greeting.run({ name: 'Grace' }) // 'Hello, Grace'
    */
   run(env: R): A {
-    return this.runReader(env)
+    // A Reader of any environment fits Reader<never, …>, so the loop holds
+    // every step as one.
+    const continuations: Reader<never, unknown>[] = []
+    let current: Reader<never, unknown> = this
+    let environment: unknown = env
+    for (;;) {
+      // Descend to the first step, saving each step that follows it. Entering
+      // a local scope saves the environment to restore when the scope ends.
+      for (;;) {
+        if (current.tag === LOCAL) {
+          continuations.push(new Reader<never, unknown>(RESTORE, environment))
+          environment = (current.b as (e: unknown) => unknown)(environment)
+        } else if (current.tag >= MAP) {
+          continuations.push(current)
+        } else {
+          break
+        }
+        current = current.a as Reader<never, unknown>
+      }
+      let value: unknown =
+        current.tag === PURE
+          ? current.a
+          : current.tag === ASK
+            ? environment
+            : (current.a as (e: unknown) => unknown)(environment)
+      // Apply the saved steps until a bind gives a new Reader to descend into.
+      for (;;) {
+        const step = continuations.pop()
+        if (step === undefined) return value as A
+        if (step.tag === RESTORE) {
+          environment = step.a
+        } else if (step.tag === MAP) {
+          value = (step.b as (a: unknown) => unknown)(value)
+        } else {
+          const next = (step.b as (a: unknown) => unknown)(value)
+          if (!(next instanceof Reader)) {
+            throw new TypeError('Reader#bind: f must return a Reader')
+          }
+          current = next
+          break
+        }
+      }
+    }
   }
 
   /* -----------------------------------------------------------------------

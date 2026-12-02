@@ -1,7 +1,7 @@
 /**
  * Internal: turns a thrown value into an `Error`, for the members that
- * capture throws (`Except.tryCatch`, and through it `IO#attempt`, and
- * `AsyncIO#attempt`). Not exported from the package.
+ * capture throws (`Except.tryCatch`, `IO#attempt` and `AsyncIO#attempt`).
+ * Not exported from the package.
  *
  * @module
  */

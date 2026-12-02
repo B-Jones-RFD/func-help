@@ -58,6 +58,40 @@ describe('State operations', () => {
   })
 })
 
+describe('State variance', () => {
+  it('should be covariant in the value', () => {
+    const literal = State.of<S, 'a'>('a')
+    const widened: State<S, string> = literal
+    expectTypeOf(widened).toEqualTypeOf<State<S, string>>()
+  })
+
+  it('should reject a wider value where a narrower one is expected', () => {
+    const wide = State.of<S, string>('a')
+    // @ts-expect-error a State<S, string> may produce something other than 'a'
+    const narrow: State<S, 'a'> = wide
+    void narrow
+  })
+
+  it('should accept the same state type', () => {
+    const same: State<'a', number> = State.of<'a', number>(1)
+    expectTypeOf(same).toEqualTypeOf<State<'a', number>>()
+  })
+
+  it('should reject a wider state type, because the state is read back', () => {
+    const literal = State.of<'a', number>(1)
+    // @ts-expect-error a State<'a', …> can't take any string as its state
+    const widened: State<string, number> = literal
+    void widened
+  })
+
+  it('should reject a narrower state type, because the state is written', () => {
+    const wide = State.of<string, number>(1)
+    // @ts-expect-error a State<string, …> may leave a state other than 'a'
+    const narrowed: State<'a', number> = wide
+    void narrowed
+  })
+})
+
 describe('State.do', () => {
   it('types each yield* binding and infers the state type', () => {
     const prog = State.do(function* () {

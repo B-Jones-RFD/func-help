@@ -2,6 +2,12 @@ import { it } from 'vitest'
 import fc from 'fast-check'
 import type { Monad } from '../src/index.js'
 
+/**
+ * Steps in a deep chain or recursive loop: far past the depth at which nesting
+ * one call per step overflows the stack, in Node and in browsers.
+ */
+export const DEPTH = 100_000
+
 /** What the law tests need to know about one monad, specialised to number values. */
 export interface MonadLawSubject<M extends Monad<number>> {
   /** The pure constructor. */

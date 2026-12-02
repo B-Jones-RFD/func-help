@@ -50,6 +50,21 @@ describe('IO types', () => {
   })
 })
 
+describe('IO variance', () => {
+  it('should be covariant in the value', () => {
+    const literal = IO.of('a' as const)
+    const widened: IO<string> = literal
+    expectTypeOf(widened).toEqualTypeOf<IO<string>>()
+  })
+
+  it('should reject a wider value where a narrower one is expected', () => {
+    const wide = IO.of<string>('a')
+    // @ts-expect-error an IO<string> may produce something other than 'a'
+    const narrow: IO<'a'> = wide
+    void narrow
+  })
+})
+
 describe('IO.do', () => {
   it('types each yield* binding and returns an IO', () => {
     const sum = IO.do(function* () {

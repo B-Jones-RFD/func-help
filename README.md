@@ -64,8 +64,8 @@ Every type here is a value that describes a computation. `map(f)` transforms the
 
 The types split in two:
 
-- **Eager: `Either` and `Except`.** Each holds a result that already exists, a success or a failure. A failure short-circuits the rest of a chain, and the functions you pass run at the call that receives them.
-- **Lazy: `IO`, `AsyncIO`, `State` and `Reader`.** Each holds a recipe. Building and chaining one runs nothing; your functions run only when you call `run()` (or, for `State`, `eval()` or `exec()`; for `Reader`, `run(env)`), and they run again on every call.
+- **Eager: `Either` and `Except`.** Each holds a result that already exists, a success or a failure. A failure short-circuits the rest of a chain, and the functions you pass run at the call that receives them. So a recursive loop through `bind` on either one is plain JavaScript recursion, limited by the call stack like any other.
+- **Lazy: `IO`, `AsyncIO`, `State` and `Reader`.** Each holds a recipe. Building and chaining one runs nothing; your functions run only when you call `run()` (or, for `State`, `eval()` or `exec()`; for `Reader`, `run(env)`), and they run again on every call. `IO`, `State` and `Reader` run a chain of any depth without growing the stack, so a long chain or a recursive loop (retrying, polling, paging) is limited by memory, not the call stack.
 
 All of them implement the `Monad<T>` interface (`map` and `bind`), which is what `Do` builds on.
 
@@ -317,7 +317,7 @@ program.eval(0) // 'count is 2'
 program.exec(10) // 12
 ```
 
-`State.of` (Haskell's `pure`) lifts a value without touching the state, and `toFunction()` gives the underlying `(state) => [result, state]` function.
+`State.of` (Haskell's `pure`) lifts a value without touching the state, and `toFunction()` gives a `(state) => [result, state]` function that runs the computation.
 
 **Where a throw surfaces:** a throw in a function you pass to `map`, `bind`, `modify` or `gets` is thrown from `run()`, `eval()` or `exec()`, not from the call that built the `State`.
 
@@ -544,7 +544,7 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `run`               | instance method | Run from `initial`, returning `[result, finalState]`. Haskell's `runState`.                |
 | `eval`              | instance method | Run from `initial`, returning the result only. Haskell's `evalState`.                      |
 | `exec`              | instance method | Run from `initial`, returning the final state only. Haskell's `execState`.                 |
-| `toFunction`        | instance method | The underlying `(state) => [result, state]` function.                                      |
+| `toFunction`        | instance method | A `(state) => [result, state]` function that runs the computation.                         |
 | `[Symbol.iterator]` | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.         |
 
 ### Reader
