@@ -11,7 +11,6 @@ import {
   IO,
   Reader,
   State,
-  StateT,
   type AsyncEffect,
   type Effect,
   type Monad,
@@ -99,7 +98,6 @@ export const exceptOrElse: number = exceptFailed.getOrElse((): number => 0)
 // IO
 export const io: IO<number> = IO.of(1)
 export const ioFrom: IO<number> = IO.from(effect)
-export const ioPromise: IO<Promise<number>> = IO.fromPromise(asyncEffect)
 export const ioChain: IO<string> = io
   .map((n: number): number => n + 1)
   .bind((n: number): IO<string> => IO.of(String(n)))
@@ -126,32 +124,6 @@ export const stateEval: number = stateChain.eval(0)
 export const stateExec: number = stateChain.exec(0)
 export const stateFn: (state: number) => StatePair<number, number> =
   stateChain.toFunction()
-
-// StateT
-export const stateT: StateT<number, string> = StateT.of<number, string>(
-  'a',
-  ofEither
-)
-export const stateTLift: StateT<number, number> = StateT.lift<number, number>(
-  Either.of(1),
-  ofEither
-)
-export const stateTGet: StateT<number, number> = StateT.get<number>(ofEither)
-export const stateTPut: StateT<number, void> = StateT.put<number>(1, ofEither)
-export const stateTModify: StateT<number, void> = StateT.modify<number>(
-  (n: number): number => n + 1,
-  ofEither
-)
-export const stateTGets: StateT<number, string> = StateT.gets<number, string>(
-  (n: number): string => String(n),
-  ofEither
-)
-export const stateTChain: StateT<number, number> = stateTModify
-  .bind((): StateT<number, number> => stateTGet)
-  .map((n: number): number => n * 2)
-export const stateTRun: Monad<StatePair<number, number>> = stateTChain.run(0)
-export const stateTEval: Monad<number> = stateTChain.eval(0)
-export const stateTExec: Monad<number> = stateTChain.exec(0)
 
 // Do
 export const doRun: Monad<number> = Do.run(ofIO, function* () {
@@ -236,11 +208,6 @@ export const stateDo: State<number, string> = State.do(function* () {
   const count = yield* State.get<number>()
   return `count: ${count}`
 })
-
-export const stateTDo: StateT<number, number> = StateT.do(function* () {
-  yield* StateT.modify<number>((n: number): number => n + 1, ofEither)
-  return yield* StateT.get<number>(ofEither)
-}, ofEither)
 
 export const doRunYieldStar: Monad<number> = Do.run(ofIO, function* () {
   const a = yield* IO.of(1)

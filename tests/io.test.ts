@@ -84,12 +84,6 @@ describe('IO laziness', () => {
     expect(sideEffect).not.toHaveBeenCalled()
   })
 
-  it('should not call the promise thunk when built with fromPromise', () => {
-    const thunk = vi.fn(() => Promise.resolve(1))
-    IO.fromPromise(thunk)
-    expect(thunk).not.toHaveBeenCalled()
-  })
-
   it('should run every effect in a chain once per run', () => {
     const effect = vi.fn(() => 1)
     const f = vi.fn((n: number) => n + 1)
@@ -127,33 +121,6 @@ describe('IO.of', () => {
     const io = IO.of(value)
     expect(io.run()).toBe(value)
     expect(io.run()).toBe(value)
-  })
-})
-
-describe('IO.fromPromise', () => {
-  it('should return the promise the thunk returns from run', async () => {
-    const promise = Promise.resolve(7)
-    const thunk = vi.fn(() => promise)
-    const io = IO.fromPromise(thunk)
-    const result = io.run()
-    expect(result).toBe(promise)
-    expect(thunk).toHaveBeenCalledTimes(1)
-    await expect(result).resolves.toBe(7)
-  })
-
-  it('should return a rejecting promise from run when the thunk rejects', async () => {
-    const error = new Error('boom')
-    const io = IO.fromPromise(() => Promise.reject(error))
-    await expect(io.run()).rejects.toBe(error)
-  })
-
-  it('should throw from run, not from fromPromise, when the thunk throws', () => {
-    const error = new Error('boom')
-    const thunk = (): Promise<number> => {
-      throw error
-    }
-    const io = IO.fromPromise(thunk)
-    expect(() => io.run()).toThrow(error)
   })
 })
 

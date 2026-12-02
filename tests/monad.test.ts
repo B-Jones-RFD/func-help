@@ -1,16 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  AsyncIO,
-  Either,
-  Except,
-  IO,
-  Reader,
-  State,
-  StateT,
-  type Monad,
-} from '../src/index.js'
-
-const ofEither = <T>(t: T): Monad<T> => Either.of(t)
+import { AsyncIO, Either, Except, IO, Reader, State } from '../src/index.js'
 
 const instances: ReadonlyArray<readonly [string, object]> = [
   ['Either', Either.of(1)],
@@ -19,7 +8,6 @@ const instances: ReadonlyArray<readonly [string, object]> = [
   ['AsyncIO', AsyncIO.of(1)],
   ['Reader', Reader.of<number, number>(1)],
   ['State', State.of<number, number>(1)],
-  ['StateT', StateT.of<number, number>(1, ofEither)],
 ]
 
 describe.each(instances)('%s', (_name, instance) => {

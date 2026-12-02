@@ -12,8 +12,8 @@ import type { Monad } from '../types.js'
  * Runs a generator function as a monadic `do` block, for a monad of your own.
  *
  * For the package's own types, use their `do` instead (`Either.do`,
- * `Except.do`, `IO.do`, `AsyncIO.do`, `State.do`, `StateT.do`, `Reader.do`): it
- * types every binding and returns the concrete type, with no casts.
+ * `Except.do`, `IO.do`, `AsyncIO.do`, `State.do`, `Reader.do`): it types every
+ * binding and returns the concrete type, with no casts.
  *
  * You yield monadic values inside a generator, and the helper stitches the
  * `bind` / `map` calls together. It stays generic by taking the underlying

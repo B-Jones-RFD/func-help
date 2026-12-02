@@ -6,7 +6,7 @@
 
 # func-help
 
-**Haskell-style functional helpers** for TypeScript, as classes: `Either`, `Except`, `IO`, `AsyncIO`, `State`, `StateT`, `Reader`, and `do` notation over generators (`Either.do`, `IO.do`, …). Each one is a value that describes a computation: failure is carried as data instead of thrown, side effects are held back until you call `run()`, state is threaded through a chain instead of mutated, and configuration is read from an environment supplied once. Everything is chained with `map` and `bind`, so the same habits work across all of them. Names follow Haskell's base and mtl (`Either`, `State.get`/`put`/`modify`/`gets`, `eval`/`exec`, `StateT.lift`, `Reader.ask`/`asks`/`local`); where a name differs, the API tables below give the Haskell name. For The Elm Architecture as plain data (`Cmd`, `Sub`, `Task`, `Maybe`, `Result`), see [@b-jones-rfd/tea-set](https://www.npmjs.com/package/@b-jones-rfd/tea-set); func-help keeps to classes with methods.
+**Haskell-style functional helpers** for TypeScript, as classes: `Either`, `Except`, `IO`, `AsyncIO`, `State`, `Reader`, and `do` notation over generators (`Either.do`, `IO.do`, …). Each one is a value that describes a computation: failure is carried as data instead of thrown, side effects are held back until you call `run()`, state is threaded through a chain instead of mutated, and configuration is read from an environment supplied once. Everything is chained with `map` and `bind`, so the same habits work across all of them. Names follow Haskell's base and mtl (`Either`, `State.get`/`put`/`modify`/`gets`, `eval`/`exec`, `Reader.ask`/`asks`/`local`); where a name differs, the API tables below give the Haskell name. For The Elm Architecture as plain data (`Cmd`, `Sub`, `Task`, `Maybe`, `Result`), see [@b-jones-rfd/tea-set](https://www.npmjs.com/package/@b-jones-rfd/tea-set); func-help keeps to classes with methods.
 
 ## Requirements
 
@@ -65,9 +65,9 @@ Every type here is a value that describes a computation. `map(f)` transforms the
 The types split in two:
 
 - **Eager: `Either` and `Except`.** Each holds a result that already exists, a success or a failure. A failure short-circuits the rest of a chain, and the functions you pass run at the call that receives them.
-- **Lazy: `IO`, `AsyncIO`, `State`, `StateT` and `Reader`.** Each holds a recipe. Building and chaining one runs nothing; your functions run only when you call `run()` (or, for `State` and `StateT`, `eval()` or `exec()`; for `Reader`, `run(env)`), and they run again on every call.
+- **Lazy: `IO`, `AsyncIO`, `State` and `Reader`.** Each holds a recipe. Building and chaining one runs nothing; your functions run only when you call `run()` (or, for `State`, `eval()` or `exec()`; for `Reader`, `run(env)`), and they run again on every call.
 
-All of them implement the `Monad<T>` interface (`map` and `bind`), which is what `Do` and `StateT` build on.
+All of them implement the `Monad<T>` interface (`map` and `bind`), which is what `Do` builds on.
 
 ### Either
 
@@ -178,8 +178,6 @@ showTime.run() // prints the time
 showTime.run() // prints it again, with a new time
 ```
 
-`IO.fromPromise(thunk)` gives an `IO<Promise<A>>`, for composing with other `IO` actions before the promise is awaited. Use `AsyncIO` when the chain itself is asynchronous.
-
 `attempt()` turns a throw back into data: it gives an `IO<Except<A>>` whose `run()` never throws.
 
 ```ts
@@ -198,7 +196,7 @@ readConfig
   ) // 'failed: no config file'
 ```
 
-**Where a throw surfaces:** a throw in the effect or in a function you pass to `map`, `bind` or `tap` is thrown from `run()`, not from the call that built the `IO`. After `attempt()`, a throw anywhere earlier in the chain becomes a failed `Except` instead, and a non-`Error` is wrapped as `Except.tryCatch` wraps it. A function chained after `attempt()` throws from `run()` as usual, and a promise from `IO.fromPromise` is not awaited, so its rejection is not captured; use `AsyncIO` for that. For `IO.traverse` and `IO.sequence`, a throw from `f` or from an item is thrown from `run()`, and the items after it don't run.
+**Where a throw surfaces:** a throw in the effect or in a function you pass to `map`, `bind` or `tap` is thrown from `run()`, not from the call that built the `IO`. After `attempt()`, a throw anywhere earlier in the chain becomes a failed `Except` instead, and a non-`Error` is wrapped as `Except.tryCatch` wraps it. A function chained after `attempt()` throws from `run()` as usual, and a promise an `IO` returns is not awaited, so its rejection is not captured; use `AsyncIO` for that. For `IO.traverse` and `IO.sequence`, a throw from `f` or from an item is thrown from `run()`, and the items after it don't run.
 
 ### AsyncIO
 
@@ -323,45 +321,6 @@ program.exec(10) // 12
 
 **Where a throw surfaces:** a throw in a function you pass to `map`, `bind`, `modify` or `gets` is thrown from `run()`, `eval()` or `exec()`, not from the call that built the `State`.
 
-### StateT
-
-`StateT<S, A>` adds `State`'s threaded state on top of another monad, such as `Either`, `Except`, `IO` or `AsyncIO`. Every constructor takes that monad's `of` function, typed `<T>(value: T) => Monad<T>`. `StateT.lift` brings a value of the wrapped monad into the chain, so a `Left` from a lifted `Either` stops the chain the way it would in `Either`.
-
-`run`, `eval` and `exec` return the wrapped monad typed as `Monad<…>`, not as `Either` or `IO`, because TypeScript cannot carry the wrapped type through. Cast the result back to the type you wrapped:
-
-```ts
-import { Either, StateT } from '@b-jones-rfd/func-help'
-import type { Monad, StatePair } from '@b-jones-rfd/func-help'
-
-const ofEither = <T>(value: T): Monad<T> => Either.of(value)
-
-const checkLimit = (n: number): StateT<number, number> =>
-  StateT.lift<number, number>(
-    n > 10 ? Either.left<string, number>('over the limit') : Either.of(n),
-    ofEither
-  )
-
-const program: StateT<number, number> = StateT.modify<number>(
-  (n) => n + 1,
-  ofEither
-)
-  .bind(() => StateT.get<number>(ofEither))
-  .bind(checkLimit)
-
-const result = program.run(5) as Either<string, StatePair<number, number>>
-
-result.fold(
-  (err) => console.error(err),
-  ([count, finalState]) => console.log(count, finalState) // 6 6
-)
-```
-
-`StatePair<S, A>` is `[A, S]`: the result comes first, then the state.
-
-`StateT.do(block, of)` writes the same chain as a `do` block (see [Do](#do)). It returns a concrete `StateT<S, A>`, but running it still needs the cast.
-
-**Where a throw surfaces:** a throw in a function you pass to `map`, `bind`, `modify` or `gets` surfaces when the `StateT` is run (`run()`, `eval()` or `exec()`), the way the wrapped monad surfaces a throw from its own `map`/`bind`: at once for `Either` or `Except`, or when the returned `IO` is run.
-
 ### Reader
 
 `Reader<R, A>` is a computation that needs an environment `R`: configuration or services (a base URL, a logger, a client) supplied once, at `run(env)`, instead of passed through every function. `Reader.ask<Env>()` reads the whole environment, `Reader.asks(f)` reads something derived from it, `Reader.of(value)` ignores it, and `local(f)` runs one reader in a modified environment. Nothing runs until `run(env)`, and every `run` runs the chain again with the environment it is given, so the same program runs against a test environment and a real one.
@@ -422,13 +381,13 @@ checked.getOrElse(() => 0) // 0
 ```
 
 - `Either.do` and `Except.do` run the block at once, and the first `Left` or failure stops it. `Either.do`'s Left type is the union of the Left types of every `Either` the block yields.
-- `IO.do`, `AsyncIO.do`, `State.do`, `StateT.do` and `Reader.do` build a value that runs nothing until it is run, and each run starts the block afresh. `AsyncIO.do` takes a plain generator function, not an `async` one: each `yield*` waits for the step to resolve.
-- `State.do` infers the state type from the States the block yields. `StateT.do(block, of)` also takes the wrapped monad's `of`, like every `StateT` constructor.
+- `IO.do`, `AsyncIO.do`, `State.do` and `Reader.do` build a value that runs nothing until it is run, and each run starts the block afresh. `AsyncIO.do` takes a plain generator function, not an `async` one: each `yield*` waits for the step to resolve.
+- `State.do` infers the state type from the States the block yields.
 - `yield*` works because every instance has a `[Symbol.iterator]` method that yields the instance once. It is there for `yield*`; spreading one gives a one-element array holding the instance.
 
 [`examples/do.ts`](examples/do.ts) is a runnable example.
 
-**Where a throw surfaces:** a throw in the block propagates from the `do` call for `Either` and `Except`, is thrown from `run()` (or `eval()`/`exec()`) for `IO`, `State` and `Reader`, rejects the promise `run()` returns for `AsyncIO`, and surfaces when a `StateT` is run, the way the wrapped monad surfaces a throw from `bind`.
+**Where a throw surfaces:** a throw in the block propagates from the `do` call for `Either` and `Except`, is thrown from `run()` (or `eval()`/`exec()`) for `IO`, `State` and `Reader`, and rejects the promise `run()` returns for `AsyncIO`.
 
 ### Do notation for your own monad
 
@@ -538,7 +497,6 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `IO`                | class           | A synchronous side effect, run only by `run()`. Haskell's `IO a`.                                      |
 | `IO.of`             | static method   | Lift a value into `IO`. Haskell's `pure`.                                                              |
 | `IO.from`           | static method   | Wrap a side effect without running it.                                                                 |
-| `IO.fromPromise`    | static method   | Wrap a promise-returning effect as an `IO<Promise<A>>`.                                                |
 | `IO.do`             | static method   | A `do` block as an `IO`: `yield*` binds each result. Runs only on `run()`. Haskell's `do`.             |
 | `IO.traverse`       | static method   | An `IO` that applies `f` to each item and runs the results in order. Haskell's `traverse`.             |
 | `IO.sequence`       | static method   | An `IO` that runs an array (or tuple) of `IO`s in order. Haskell's `sequence`.                         |
@@ -589,25 +547,6 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `toFunction`        | instance method | The underlying `(state) => [result, state]` function.                                      |
 | `[Symbol.iterator]` | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.         |
 
-### StateT
-
-| Export              | Kind            | Summary                                                                                       |
-| ------------------- | --------------- | --------------------------------------------------------------------------------------------- |
-| `StateT`            | class           | `State` on top of another monad, given by its `of`. Haskell's `StateT s m a`.                 |
-| `StateT.of`         | static method   | Lift a value, leaving the state unchanged. Haskell's `pure`.                                  |
-| `StateT.lift`       | static method   | Bring a value of the wrapped monad into `StateT`, keeping the state. Haskell's `lift`.        |
-| `StateT.get`        | static method   | Produce the current state.                                                                    |
-| `StateT.put`        | static method   | Replace the state.                                                                            |
-| `StateT.modify`     | static method   | Transform the state with `f`.                                                                 |
-| `StateT.gets`       | static method   | Produce a value projected from the state with `f`.                                            |
-| `StateT.do`         | static method   | A `do` block as a `StateT`, given the wrapped monad's `of`. Haskell's `do`.                   |
-| `map`               | instance method | Transform the result. Haskell's `fmap`.                                                       |
-| `bind`              | instance method | Chain a step that returns a `StateT`. Haskell's `>>=`.                                        |
-| `run`               | instance method | Run from `initial`: `Monad<[result, finalState]>`, cast by the caller. Haskell's `runStateT`. |
-| `eval`              | instance method | Run from `initial`: `Monad<result>`, cast by the caller. Haskell's `evalStateT`.              |
-| `exec`              | instance method | Run from `initial`: `Monad<finalState>`, cast by the caller. Haskell's `execStateT`.          |
-| `[Symbol.iterator]` | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.            |
-
 ### Reader
 
 | Export              | Kind            | Summary                                                                                                            |
@@ -635,19 +574,18 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 
 | Export            | Kind      | Summary                                                                    |
 | ----------------- | --------- | -------------------------------------------------------------------------- |
-| `Monad<T>`        | interface | Anything with `map` and `bind`; what `Do` and `StateT` build on.           |
+| `Monad<T>`        | interface | Anything with `map` and `bind`; what `Do` builds on.                       |
 | `Effect<A>`       | type      | A synchronous effect: `() => A`.                                           |
 | `AsyncEffect<A>`  | type      | An asynchronous effect: `() => Promise<A>`.                                |
 | `StatePair<S, A>` | type      | The pair a state computation produces: `[result, state]`, result first.    |
 | `Unit`            | type      | `void`: the result of an effect run only for what it does. Haskell's `()`. |
 
-## Migrating from 0.5
+## Changes in 0.7
 
-0.6.0 keeps one name for each operation, the one Haskell uses.
+0.7.0 removes two exports so that 1.0 doesn't promise them.
 
-- **`flatMap` is now `bind`** on `Either`, `Except`, `IO`, `AsyncIO`, `State` and `StateT`. Rename each call; `bind` behaves the same.
-- **`State.return` is now `State.of`.** Rename each call.
-- **Your own monads:** the `Monad<T>` interface now declares `map` and `bind`. If you pass a monad of your own to `Do` or `StateT`, rename its `flatMap` method to `bind`.
+- **`IO.fromPromise` is removed.** Use `AsyncIO.from(thunk)` for async work, or `IO.from(thunk)` if you really want an `IO<Promise<A>>`.
+- **`StateT` is removed.** Copy `src/monads/StateT.ts` from 0.6.x into your app, changing its `../types.js` and `../utils/Do.js` imports to `@b-jones-rfd/func-help`, or use `State` for the pure part and the wrapped monad for the effect. A typed `StateT` is planned after 1.0.
 
 ## Contributing
 

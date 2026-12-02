@@ -81,33 +81,6 @@ export class IO<A> implements Monad<A> {
     return new IO(effect)
   }
 
-  /**
-   * Lift a Promise-returning effect into `IO<Promise<A>>` so it can be
-   * composed with other IO actions before being awaited.
-   *
-   * If `promiseThunk` throws, the error is thrown from `run()`; if its promise
-   * rejects, the promise `run()` returns rejects.
-   *
-   * Haskell has no direct counterpart: its `IO` covers asynchronous effects
-   * itself, while here the promise is kept as the value so `run()` stays
-   * synchronous.
-   *
-   * @typeParam A - The value the promise resolves to.
-   * @param promiseThunk - The effect that starts the asynchronous work.
-   * @returns An `IO` that calls `promiseThunk` each time it is run and
-   *   produces its promise.
-   * @example
-   * import { IO } from '@b-jones-rfd/func-help'
-   *
-   * const answer: IO<Promise<number>> = IO.fromPromise(() =>
-   *   Promise.resolve(42)
-   * )
-   * const pending: Promise<number> = answer.run()
-   */
-  static fromPromise<A>(promiseThunk: () => Promise<A>): IO<Promise<A>> {
-    return new IO(promiseThunk)
-  }
-
   /* -----------------------------------------------------------------------
    * Monad operations
    * -------------------------------------------------------------------- */
@@ -209,8 +182,8 @@ export class IO<A> implements Monad<A> {
    * the result never throws. A non-Error throw is wrapped as
    * `Except.tryCatch` wraps it, with the original as `cause`. A function
    * chained after `attempt` throws from `run()` as usual. A promise the IO
-   * produces is not awaited, so `attempt` does not capture a rejection from
-   * `IO.fromPromise`; use `AsyncIO#attempt` for that.
+   * returns is not awaited, so `attempt` does not capture its rejection; use
+   * `AsyncIO#attempt` for that.
    *
    * This is Haskell's `try` (Control.Exception), renamed because `try` reads as
    * the statement.

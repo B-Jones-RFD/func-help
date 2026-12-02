@@ -6,11 +6,10 @@ import {
   IO,
   Reader,
   State,
-  StateT,
   type Monad,
 } from '../src/index.js'
-
-const ofEither = <T>(t: T): Monad<T> => Either.of(t)
+// @ts-expect-error StateT was removed in 0.7.0
+import { StateT } from '../src/index.js'
 
 describe('Monad', () => {
   it('declares map and bind only', () => {
@@ -30,8 +29,6 @@ describe('removed names', () => {
     void AsyncIO.of(1).flatMap
     // @ts-expect-error flatMap was removed in 0.6.0; use bind
     void State.of<number, number>(1).flatMap
-    // @ts-expect-error flatMap was removed in 0.6.0; use bind
-    void StateT.of<number, number>(1, ofEither).flatMap
     // @ts-expect-error Reader has bind, never flatMap
     void Reader.of<number, number>(1).flatMap
   })
@@ -39,5 +36,10 @@ describe('removed names', () => {
   it('has no State.return', () => {
     // @ts-expect-error State.return was removed in 0.6.0; use State.of
     void State.return
+  })
+
+  it('has no IO.fromPromise', () => {
+    // @ts-expect-error IO.fromPromise was removed in 0.7.0; use AsyncIO.from
+    void IO.fromPromise
   })
 })

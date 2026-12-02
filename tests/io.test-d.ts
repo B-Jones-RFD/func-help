@@ -12,12 +12,6 @@ describe('IO types', () => {
     expectTypeOf(IO.from(() => undefined)).toEqualTypeOf<IO<undefined>>()
   })
 
-  it('should type fromPromise as an IO of a promise', () => {
-    const io = IO.fromPromise(() => Promise.resolve(1))
-    expectTypeOf(io).toEqualTypeOf<IO<Promise<number>>>()
-    expectTypeOf(io.run()).toEqualTypeOf<Promise<number>>()
-  })
-
   it('should type map by what f returns', () => {
     const io = IO.of(1).map((n) => String(n))
     expectTypeOf(io).toEqualTypeOf<IO<string>>()

@@ -10,7 +10,7 @@
  *
  * TypeScript has no higher-kinded types, so `bind` here accepts any
  * `Monad<U>`; each class narrows it to its own type. Code written against
- * `Monad` (as `Do` and `StateT` are) can't stop a caller mixing kinds.
+ * `Monad` (as `Do` is) can't stop a caller mixing kinds.
  *
  * @typeParam T - The value the monad carries.
  * @category Core
