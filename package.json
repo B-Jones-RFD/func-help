@@ -1,6 +1,6 @@
 {
   "name": "@b-jones-rfd/func-help",
-  "version": "0.6.4",
+  "version": "0.7.0",
   "description": "Haskell-style functional helpers for TypeScript: Either, Except, IO, AsyncIO, State, Reader and do notation.",
   "private": false,
   "type": "module",
