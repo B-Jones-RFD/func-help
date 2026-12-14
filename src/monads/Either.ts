@@ -5,7 +5,7 @@
  * @module
  */
 
-import type { Monad } from '../types.js'
+import type { Monad, Unit } from '../types.js'
 import { Do } from '../utils/Do.js'
 import type { Eithers, LeftOf, RightOf } from '../utils/typeOf.js'
 
@@ -262,6 +262,53 @@ export class Either<L, R> implements Monad<R> {
   }
 
   /**
+   * Replace the success value with `value`, keeping everything else.
+   *
+   * This is Haskell's `<$` (Data.Functor), or `$>` flipped; operators aren't
+   * available, so it takes the name PureScript and fp-ts use. `value` is
+   * taken as it is, not computed: use `map` to compute it from the value.
+   * Give `B` to widen the type, as in `as<T | undefined>(value)`.
+   *
+   * A Left is returned as it is, the same instance. It calls no caller
+   * code, so it never throws.
+   *
+   * @typeParam B - The new value type.
+   * @param value - The value to put in place of the success value.
+   * @returns A Right holding `value`, or this Left.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * type Change = { id: number }
+   * const change: Change = { id: 1 }
+   * const applied = Either.right<string, string>('saved')
+   * // Right({ id: 1 }), typed Either<string, Change | undefined>
+   * applied.as<Change | undefined>(change)
+   */
+  as<B>(value: B): Either<L, B> {
+    return this.map(() => value)
+  }
+
+  /**
+   * Replace the success value with `Unit` (`undefined`), keeping everything
+   * else: for a computation run only for its effect.
+   *
+   * This is Haskell's `void` (Data.Functor). `.void()` would read as the
+   * operator, so it is named for the `Unit` it returns, as fp-ts names it.
+   *
+   * A Left is returned as it is, the same instance. It calls no caller
+   * code, so it never throws.
+   *
+   * @returns A Right holding `undefined`, or this Left.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * Either.right<number, string>(3).asUnit() // Right(undefined)
+   */
+  asUnit(): Either<L, Unit> {
+    return this.map((): Unit => undefined)
+  }
+
+  /**
    * Chain a step that may itself fail; the first Left short-circuits.
    * If `f` throws, the error propagates from this call; it is not captured as a
    * Left (use `tryCatch` for that).
@@ -285,6 +332,34 @@ export class Either<L, R> implements Monad<R> {
     return this.isRight()
       ? f(this.value as R)
       : (this as unknown as Either<L, B>)
+  }
+
+  /**
+   * Flatten an `Either` holding an `Either` into one: an outer Left, or else
+   * the inner `Either`, which may itself be a Left.
+   *
+   * This is Haskell's `join` (Control.Monad). It is a static, like
+   * `Either.sequence`, because a method can't require its value to be an
+   * `Either` itself without a `this` parameter. `Either.join(m)` is the same as
+   * `m.bind((inner) => inner)`.
+   *
+   * Both layers share one Left type; a Left that is a subtype of the outer
+   * one is accepted and widened, as `bind` accepts it. It calls no caller
+   * code, so it never throws.
+   *
+   * @typeParam L - The Left type of both layers.
+   * @typeParam A - The inner Right type.
+   * @param nested - The nested `Either`.
+   * @returns The outer Left, or the inner `Either`.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const inner = Either.right<number, string>(1)
+   * const nested = Either.right<Either<string, number>, string>(inner)
+   * Either.join(nested) // Right(1)
+   */
+  static join<L, A>(nested: Either<L, Either<L, A>>): Either<L, A> {
+    return nested.bind((inner) => inner)
   }
 
   /**

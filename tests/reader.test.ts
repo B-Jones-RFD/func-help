@@ -100,6 +100,50 @@ describe('Reader.map and Reader.bind', () => {
   })
 })
 
+describe('Reader.join', () => {
+  it('runs both layers with the environment given to run', () => {
+    const seen: Env[] = []
+    const nested = Reader.asks((outer: Env) => {
+      seen.push(outer)
+      return Reader.asks((inner: Env) => {
+        seen.push(inner)
+        return inner.baseUrl
+      })
+    })
+    expect(Reader.join(nested).run(env)).toBe(env.baseUrl)
+    expect(seen).toStrictEqual([env, env])
+    expect(seen[0]).toBe(env)
+    expect(seen[1]).toBe(env)
+  })
+
+  it("doesn't pass an outer local on to the inner layer", () => {
+    const nested = Reader.asks((outer: Env) =>
+      Reader.asks((inner: Env) => [outer.debug, inner.debug])
+    ).local((e: Env) => ({ ...e, debug: true }))
+    expect(Reader.join(nested).run(env)).toStrictEqual([true, false])
+  })
+})
+
+describe('Reader.as and Reader.asUnit', () => {
+  it('replaces the value and still passes the environment to the source', () => {
+    const spy = vi.fn((e: Env) => e.debug)
+    const source = Reader.asks(spy)
+    expect(source.as('b').run(env)).toBe('b')
+    expect(source.asUnit().run(env)).toBeUndefined()
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(spy).toHaveBeenNthCalledWith(1, env)
+    expect(spy).toHaveBeenNthCalledWith(2, env)
+  })
+
+  it('binds the replaced value in Reader.do', () => {
+    const prog = Reader.do(function* () {
+      const x = yield* Reader.asks((e: Env) => e.debug).as('b')
+      return x
+    })
+    expect(prog.run(env)).toBe('b')
+  })
+})
+
 describe('Reader.local', () => {
   type Counter = { n: number; trail: string }
 
@@ -365,6 +409,67 @@ describe('Reader.bind with a monad of another kind', () => {
     )
     expect(() => r.run(env)).toThrow(
       new TypeError('Reader#bind: f must return a Reader')
+    )
+  })
+})
+
+describe('Reader helpers laws', () => {
+  // sameOnProbes for any value type, for as and asUnit, which change it.
+  const sameAnyOnProbes = (
+    x: Reader<number, unknown>,
+    y: Reader<number, unknown>
+  ) => probes.every((e) => Object.is(x.run(e), y.run(e)))
+  const arbNested: fc.Arbitrary<Reader<number, Reader<number, number>>> =
+    fc.oneof(
+      fc
+        .tuple(arbReader, arbReader)
+        .map(([outer, inner]) => outer.map(() => inner)),
+      arbReader.map((inner) =>
+        Reader.asks((e: number) => inner.map((n) => n + e))
+      )
+    )
+
+  it('join of of of a equals of a', () => {
+    fc.assert(
+      fc.property(fc.integer(), (a) =>
+        sameOnProbes(
+          Reader.join(
+            Reader.of<number, Reader<number, number>>(
+              Reader.of<number, number>(a)
+            )
+          ),
+          Reader.of<number, number>(a)
+        )
+      )
+    )
+  })
+
+  it('join equals bind with identity', () => {
+    fc.assert(
+      fc.property(arbNested, (mm) =>
+        sameOnProbes(
+          Reader.join(mm),
+          mm.bind((x) => x)
+        )
+      )
+    )
+  })
+
+  it('as equals map to a constant, and asUnit equals map to undefined', () => {
+    fc.assert(
+      fc.property(
+        arbReader,
+        fc.integer(),
+        (m, b) =>
+          sameAnyOnProbes(
+            m.as(b),
+            m.map(() => b)
+          ) &&
+          sameAnyOnProbes(
+            m.asUnit(),
+            m.map(() => undefined)
+          )
+      )
     )
   })
 })

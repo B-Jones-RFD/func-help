@@ -128,6 +128,82 @@ describe('AsyncIO.fromExcept', () => {
   })
 })
 
+describe('AsyncIO.failed', () => {
+  it("rejects with the error itself, and run doesn't throw", async () => {
+    const error = new Error('boom')
+    const io = AsyncIO.failed<number>(error)
+    let p: Promise<number> | undefined
+    expect(() => {
+      p = io.run()
+    }).not.toThrow()
+    await expect(p).rejects.toBe(error)
+  })
+
+  it('rejects again on every run', async () => {
+    const error = new Error('boom')
+    const io = AsyncIO.failed<number>(error)
+    await expect(io.run()).rejects.toBe(error)
+    await expect(io.run()).rejects.toBe(error)
+  })
+
+  it('resolves to a failed Except holding the error through attempt', async () => {
+    const error = new Error('boom')
+    const result = await AsyncIO.failed<number>(error).attempt().run()
+    expect(
+      result.fold<unknown>(
+        (e) => e,
+        () => 'ok'
+      )
+    ).toBe(error)
+  })
+
+  it("doesn't call a map chained after it", async () => {
+    const f = vi.fn((n: number) => n + 1)
+    await expect(
+      AsyncIO.failed<number>(new Error('boom')).map(f).run()
+    ).rejects.toBeInstanceOf(Error)
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('settles at the same point as fromExcept of a failed Except', async () => {
+    const order = async (io: AsyncIO<number>) => {
+      const log: string[] = []
+      const ticks = Promise.resolve()
+        .then(() => log.push('tick 1'))
+        .then(() => log.push('tick 2'))
+        .then(() => log.push('tick 3'))
+        .then(() => log.push('tick 4'))
+      const settled = io.run().catch(() => log.push('settled'))
+      await Promise.all([ticks, settled])
+      return log
+    }
+    const error = new Error('boom')
+    const viaFailed = await order(AsyncIO.failed(error))
+    const viaFromExcept = await order(
+      AsyncIO.fromExcept(Except.failed<number>(error))
+    )
+    expect(viaFailed).toStrictEqual(viaFromExcept)
+    expect(viaFailed).toContain('settled')
+  })
+})
+
+describe('AsyncIO.do with failed', () => {
+  it('rejects run with the error and skips later steps', async () => {
+    const error = new Error('stop')
+    const later = vi.fn(() => Promise.resolve(1))
+    const program = (stop: boolean) =>
+      AsyncIO.do(function* () {
+        const a = yield* AsyncIO.of(1)
+        if (stop) yield* AsyncIO.failed(error)
+        const b = yield* AsyncIO.from(later)
+        return a + b
+      })
+    await expect(program(true).run()).rejects.toBe(error)
+    expect(later).not.toHaveBeenCalled()
+    await expect(program(false).run()).resolves.toBe(2)
+  })
+})
+
 describe('AsyncIO.attempt', () => {
   type View = readonly ['failed', unknown] | readonly ['ok', number]
   const view = (e: Except<number>) =>
@@ -268,6 +344,69 @@ describe('AsyncIO.bind', () => {
     })
 
     await expect(io.run()).rejects.toBe(error)
+  })
+})
+
+describe('AsyncIO.join', () => {
+  it('resolves to the inner value, running the outer effect first', async () => {
+    const log: string[] = []
+    const nested = AsyncIO.from(async () => {
+      log.push('outer')
+      return AsyncIO.from(async () => {
+        log.push('inner')
+        return 3
+      })
+    })
+    await expect(AsyncIO.join(nested).run()).resolves.toBe(3)
+    expect(log).toStrictEqual(['outer', 'inner'])
+  })
+
+  it('rejects with an outer rejection', async () => {
+    const error = new Error('outer')
+    const joined = AsyncIO.join(AsyncIO.failed<AsyncIO<number>>(error))
+    await expect(joined.run()).rejects.toBe(error)
+  })
+
+  it('rejects with an inner rejection', async () => {
+    const error = new Error('inner')
+    const joined = AsyncIO.join(AsyncIO.of(AsyncIO.failed<number>(error)))
+    await expect(joined.run()).rejects.toBe(error)
+  })
+
+  it('runs nothing when built', () => {
+    const effect = vi.fn(() => Promise.resolve(AsyncIO.of(1)))
+    AsyncIO.join(AsyncIO.from(effect))
+    expect(effect).not.toHaveBeenCalled()
+  })
+})
+
+describe('AsyncIO.as and AsyncIO.asUnit', () => {
+  it('runs the effect once per run and resolves to the new value', async () => {
+    const effect = vi.fn(() => Promise.resolve(3))
+    const io = AsyncIO.from(effect)
+    await expect(io.as('b').run()).resolves.toBe('b')
+    await expect(io.asUnit().run()).resolves.toBeUndefined()
+    expect(effect).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects with a rejection from the effect itself', async () => {
+    const error = new Error('boom')
+    await expect(AsyncIO.failed<number>(error).as('b').run()).rejects.toBe(
+      error
+    )
+    await expect(AsyncIO.failed<number>(error).asUnit().run()).rejects.toBe(
+      error
+    )
+  })
+
+  it('binds the replaced value in AsyncIO.do, after the effect runs', async () => {
+    const effect = vi.fn(() => Promise.resolve(3))
+    const prog = AsyncIO.do(function* () {
+      const x = yield* AsyncIO.from(effect).as('b')
+      return x
+    })
+    await expect(prog.run()).resolves.toBe('b')
+    expect(effect).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -1288,6 +1427,73 @@ describe('AsyncIO.traverse with a monad of another kind', () => {
     await expect(io.run()).rejects.toBeInstanceOf(TypeError)
     await expect(io.run()).rejects.toThrow(
       'AsyncIO#bind: f must return an AsyncIO'
+    )
+  })
+})
+
+describe('AsyncIO helpers laws', () => {
+  // settle for any value type, for as and asUnit, which change it.
+  const settleAny = (io: AsyncIO<unknown>) =>
+    io.run().then(
+      (v) => JSON.stringify(['ok', v]),
+      (e: unknown) => JSON.stringify(['err', String(e)])
+    )
+  const sameSettle = async (
+    x: AsyncIO<unknown>,
+    y: AsyncIO<unknown>
+  ): Promise<void> => {
+    expect(await settleAny(x)).toBe(await settleAny(y))
+  }
+  const arbNested: fc.Arbitrary<AsyncIO<AsyncIO<number>>> = fc.oneof(
+    arbAsyncIO.map((inner) => AsyncIO.of(inner)),
+    arbAsyncIO.map((inner) => AsyncIO.from(async () => inner)),
+    fc.string().map((s) => AsyncIO.failed<AsyncIO<number>>(new Error(s)))
+  )
+
+  it('join of of of a equals of a', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer(), (a) =>
+        sameSettle(AsyncIO.join(AsyncIO.of(AsyncIO.of(a))), AsyncIO.of(a))
+      )
+    )
+  })
+
+  it('join equals bind with identity', async () => {
+    await fc.assert(
+      fc.asyncProperty(arbNested, (mm) =>
+        sameSettle(
+          AsyncIO.join(mm),
+          mm.bind((x) => x)
+        )
+      )
+    )
+  })
+
+  it('as equals map to a constant, and asUnit equals map to undefined', async () => {
+    await fc.assert(
+      fc.asyncProperty(arbAsyncIO, fc.integer(), async (m, b) => {
+        await sameSettle(
+          m.as(b),
+          m.map(() => b)
+        )
+        await sameSettle(
+          m.asUnit(),
+          m.map(() => undefined)
+        )
+      })
+    )
+  })
+
+  it('failed settles the same as fromExcept of a failed Except', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.string(), async (s) => {
+        const error = new Error(s)
+        await expect(AsyncIO.failed(error).run()).rejects.toBe(error)
+        await sameSettle(
+          AsyncIO.failed(error),
+          AsyncIO.fromExcept(Except.failed(error))
+        )
+      })
     )
   })
 })

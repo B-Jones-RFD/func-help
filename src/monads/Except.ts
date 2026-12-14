@@ -6,7 +6,7 @@
  * @module
  */
 
-import type { Monad } from '../types.js'
+import type { Monad, Unit } from '../types.js'
 import { Do } from '../utils/Do.js'
 import { Either } from './Either.js'
 import { toError } from '../utils/toError.js'
@@ -260,6 +260,49 @@ export class Except<A> implements Monad<A> {
   }
 
   /**
+   * Replace the success value with `value`, keeping everything else.
+   *
+   * This is Haskell's `<$` (Data.Functor), or `$>` flipped; operators aren't
+   * available, so it takes the name PureScript and fp-ts use. `value` is
+   * taken as it is, not computed: use `map` to compute it from the value.
+   * Give `B` to widen the type, as in `as<T | undefined>(value)`.
+   *
+   * A failure is returned as it is, holding the same `Error`. It calls no
+   * caller code, so it never throws.
+   *
+   * @typeParam B - The new value type.
+   * @param value - The value to put in place of the success value.
+   * @returns An ok holding `value`, or this failure.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * Except.ok(3).as('done') // ok('done')
+   */
+  as<B>(value: B): Except<B> {
+    return this.map(() => value)
+  }
+
+  /**
+   * Replace the success value with `Unit` (`undefined`), keeping everything
+   * else: for a computation run only for its effect.
+   *
+   * This is Haskell's `void` (Data.Functor). `.void()` would read as the
+   * operator, so it is named for the `Unit` it returns, as fp-ts names it.
+   *
+   * A failure is returned as it is, holding the same `Error`. It calls no
+   * caller code, so it never throws.
+   *
+   * @returns An ok holding `undefined`, or this failure.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * Except.ok(3).asUnit() // ok(undefined)
+   */
+  asUnit(): Except<Unit> {
+    return this.map((): Unit => undefined)
+  }
+
+  /**
    * Chain a step that may itself fail; the first failure short-circuits.
    *
    * If `f` throws, the error propagates from this call; it is not captured as a
@@ -282,6 +325,29 @@ export class Except<A> implements Monad<A> {
     return this.tag === 'failed'
       ? (this as unknown as Except<B>)
       : f(this.value as A)
+  }
+
+  /**
+   * Flatten an `Except` holding an `Except` into one: the outer failure, or
+   * else the inner `Except`, which may itself be a failure.
+   *
+   * This is Haskell's `join` (Control.Monad). It is a static, like
+   * `Except.sequence`, because a method can't require its value to be an
+   * `Except` itself without a `this` parameter. `Except.join(m)` is the same as
+   * `m.bind((inner) => inner)`.
+   *
+   * It calls no caller code, so it never throws.
+   *
+   * @typeParam A - The inner ok value type.
+   * @param nested - The nested `Except`.
+   * @returns The outer failure, or the inner `Except`.
+   * @example
+   * import { Except } from '@b-jones-rfd/func-help'
+   *
+   * Except.join(Except.ok(Except.ok(1))) // ok(1)
+   */
+  static join<A>(nested: Except<Except<A>>): Except<A> {
+    return nested.bind((inner) => inner)
   }
 
   /**

@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { Reader, State } from '../src/index.js'
+import { Reader, State, type Unit } from '../src/index.js'
 
 type Logger = (msg: string) => void
 type Env = { baseUrl: string; log: Logger }
@@ -188,5 +188,24 @@ describe('Reader.do', () => {
         return 1
       })
     ).toEqualTypeOf<Reader<unknown, number>>()
+  })
+})
+
+describe('Reader helper types', () => {
+  it('should infer the most specific environment through join', () => {
+    const nested = {} as Reader<Env, Reader<{ log: Logger }, string>>
+    expectTypeOf(Reader.join(nested)).toEqualTypeOf<Reader<Env, string>>()
+  })
+
+  it('should keep the environment type through as and asUnit', () => {
+    const base = Reader.asks((env: Env) => env.baseUrl)
+    expectTypeOf(base.as(1)).toEqualTypeOf<Reader<Env, number>>()
+    expectTypeOf(base.asUnit()).toEqualTypeOf<Reader<Env, Unit>>()
+  })
+
+  it('should stay contravariant in the environment after asUnit', () => {
+    const logOnly = Reader.asks((env: { log: Logger }) => env.log('hi'))
+    const forEnv: Reader<Env, Unit> = logOnly.asUnit()
+    void forEnv
   })
 })

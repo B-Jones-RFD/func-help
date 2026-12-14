@@ -114,6 +114,38 @@ describe('State.bind', () => {
   })
 })
 
+describe('State.join', () => {
+  it('threads the state through the outer step, then the inner one', () => {
+    const nested = State.modify<number>((n) => n + 1).map(() =>
+      State.modify<number>((n) => n * 10).map(() => 'v')
+    )
+    expect(State.join(nested).run(1)).toStrictEqual(['v', 20])
+  })
+
+  it('gives the inner step the state the outer step left', () => {
+    const nested = State.modify<number>((n) => n + 2).map(() =>
+      State.get<number>()
+    )
+    expect(State.join(nested).run(1)).toStrictEqual([3, 3])
+  })
+})
+
+describe('State.as and State.asUnit', () => {
+  it('replaces the value and keeps the state change', () => {
+    const step = State.modify<number>((n) => n * 3)
+    expect(step.as('b').run(2)).toStrictEqual(['b', 6])
+    expect(State.get<number>().asUnit().run(2)).toStrictEqual([undefined, 2])
+  })
+
+  it('binds the replaced value in State.do', () => {
+    const prog = State.do(function* () {
+      const x = yield* State.modify<number>((n) => n + 1).as('b')
+      return x
+    })
+    expect(prog.run(1)).toStrictEqual(['b', 2])
+  })
+})
+
 describe('State.eval and State.exec', () => {
   const program = State.modify<number>((n) => n + 3).bind(() =>
     State.gets<number, string>((n) => `n=${n}`)
@@ -315,6 +347,63 @@ describe('State.bind with a monad of another kind', () => {
     )
     expect(() => st.run(0)).toThrow(
       new TypeError('State#bind: f must return a State')
+    )
+  })
+})
+
+describe('State helpers laws', () => {
+  // Compares on every probe state, for any value type.
+  const sameOnProbes = (x: State<number, unknown>, y: State<number, unknown>) =>
+    probes.every((s) => JSON.stringify(x.run(s)) === JSON.stringify(y.run(s)))
+  const arbNested: fc.Arbitrary<State<number, State<number, number>>> =
+    fc.oneof(
+      fc
+        .tuple(arbState, arbState)
+        .map(([outer, inner]) => outer.map(() => inner)),
+      arbState.map((inner) =>
+        State.gets<number, State<number, number>>(() => inner)
+      )
+    )
+
+  it('join of of of a equals of a', () => {
+    fc.assert(
+      fc.property(fc.integer(), (a) =>
+        sameOnProbes(
+          State.join(
+            State.of<number, State<number, number>>(State.of<number, number>(a))
+          ),
+          State.of<number, number>(a)
+        )
+      )
+    )
+  })
+
+  it('join equals bind with identity', () => {
+    fc.assert(
+      fc.property(arbNested, (mm) =>
+        sameOnProbes(
+          State.join(mm),
+          mm.bind((x) => x)
+        )
+      )
+    )
+  })
+
+  it('as equals map to a constant, and asUnit equals map to undefined', () => {
+    fc.assert(
+      fc.property(
+        arbState,
+        fc.integer(),
+        (m, b) =>
+          sameOnProbes(
+            m.as(b),
+            m.map(() => b)
+          ) &&
+          sameOnProbes(
+            m.asUnit(),
+            m.map(() => undefined)
+          )
+      )
     )
   })
 })

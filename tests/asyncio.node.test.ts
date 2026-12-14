@@ -73,3 +73,22 @@ describe('AsyncIO concurrent rejections', () => {
     expect(unhandled).not.toHaveBeenCalled()
   })
 })
+
+describe('AsyncIO.failed never run', () => {
+  const unhandled = vi.fn()
+
+  beforeEach(() => {
+    unhandled.mockClear()
+    process.on('unhandledRejection', unhandled)
+  })
+
+  afterEach(() => {
+    process.off('unhandledRejection', unhandled)
+  })
+
+  it('leaves no unhandled rejection when built but never run', async () => {
+    AsyncIO.failed(new Error('never run'))
+    await delay(10)
+    expect(unhandled).not.toHaveBeenCalled()
+  })
+})

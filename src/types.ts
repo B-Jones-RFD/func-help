@@ -89,7 +89,8 @@ export type StatePair<S, A> = [A, S]
  * The result of a computation run only for its effect.
  *
  * It stands in for Haskell's `()`; it is `void` so ordinary functions that
- * return nothing fit without a cast.
+ * return nothing fit without a cast. It is what `asUnit()` returns on every
+ * monad.
  *
  * @category Core
  * @example

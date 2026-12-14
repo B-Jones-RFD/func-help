@@ -436,3 +436,115 @@ export const readerWidenEnv: Reader<{ log: (msg: string) => void }, FloorEnv> =
 export const asyncIOWiden: AsyncIO<string> = AsyncIO.of<'a'>('a')
 // @ts-expect-error an AsyncIO<string> may resolve to something other than 'a'
 export const asyncIONarrow: AsyncIO<'a'> = AsyncIO.of<string>('a')
+
+// Small helpers: IO.fromExcept, IO.failed and AsyncIO.failed, join on every
+// type, and as/asUnit. Equal checks each inferred type exactly.
+const ioFromExceptInferred = IO.fromExcept(except)
+export const ioFromExceptIsExact: Equal<
+  typeof ioFromExceptInferred,
+  IO<number>
+> = true
+const ioFailedInferred = IO.failed(new Error('failed'))
+export const ioFailedIsExact: Equal<typeof ioFailedInferred, IO<never>> = true
+export const ioFailed: IO<number> = ioFailedInferred
+const asyncIOFailedInferred = AsyncIO.failed(new Error('failed'))
+export const asyncIOFailedIsExact: Equal<
+  typeof asyncIOFailedInferred,
+  AsyncIO<never>
+> = true
+export const asyncIOFailed: AsyncIO<number> = asyncIOFailedInferred
+
+const eitherJoinInferred = Either.join(
+  Either.right<Either<string, number>, string>(either)
+)
+export const eitherJoinIsExact: Equal<
+  typeof eitherJoinInferred,
+  Either<string, number>
+> = true
+declare const eitherMixedLefts: Either<string, Either<number, number>>
+// @ts-expect-error join keeps one Left type: string and number don't mix
+export const eitherJoinMixed = Either.join(eitherMixedLefts)
+const exceptJoinInferred = Except.join(Except.ok(except))
+export const exceptJoinIsExact: Equal<
+  typeof exceptJoinInferred,
+  Except<number>
+> = true
+const ioJoinInferred = IO.join(IO.of(io))
+export const ioJoinIsExact: Equal<typeof ioJoinInferred, IO<number>> = true
+const asyncIOJoinInferred = AsyncIO.join(AsyncIO.of(asyncIO))
+export const asyncIOJoinIsExact: Equal<
+  typeof asyncIOJoinInferred,
+  AsyncIO<number>
+> = true
+const stateJoinInferred = State.join(
+  State.of<number, State<number, number>>(stateGet)
+)
+export const stateJoinIsExact: Equal<
+  typeof stateJoinInferred,
+  State<number, number>
+> = true
+const readerJoinInferred = Reader.join(
+  Reader.asks((env: FloorEnv): Reader<{ log: (msg: string) => void }, string> =>
+    logOnly(env.baseUrl).as(env.baseUrl)
+  )
+)
+export const readerJoinIsExact: Equal<
+  typeof readerJoinInferred,
+  Reader<FloorEnv, string>
+> = true
+
+const eitherAsInferred = either.as<string | undefined>('x')
+export const eitherAsIsExact: Equal<
+  typeof eitherAsInferred,
+  Either<string, string | undefined>
+> = true
+const eitherAsUnitInferred = either.asUnit()
+export const eitherAsUnitIsExact: Equal<
+  typeof eitherAsUnitInferred,
+  Either<string, Unit>
+> = true
+const exceptAsInferred = except.as('x')
+export const exceptAsIsExact: Equal<
+  typeof exceptAsInferred,
+  Except<string>
+> = true
+const asyncIOAsInferred = asyncIO.as('x')
+export const asyncIOAsIsExact: Equal<
+  typeof asyncIOAsInferred,
+  AsyncIO<string>
+> = true
+const stateAsInferred = state.as('x')
+export const stateAsIsExact: Equal<
+  typeof stateAsInferred,
+  State<number, string>
+> = true
+const exceptAsUnitInferred = except.asUnit()
+export const exceptAsUnitIsExact: Equal<
+  typeof exceptAsUnitInferred,
+  Except<Unit>
+> = true
+const ioAsUnitInferred = io.asUnit()
+export const ioAsUnitIsExact: Equal<typeof ioAsUnitInferred, IO<Unit>> = true
+const asyncIOAsUnitInferred = asyncIO.asUnit()
+export const asyncIOAsUnitIsExact: Equal<
+  typeof asyncIOAsUnitInferred,
+  AsyncIO<Unit>
+> = true
+const stateAsUnitInferred = state.asUnit()
+export const stateAsUnitIsExact: Equal<
+  typeof stateAsUnitInferred,
+  State<number, Unit>
+> = true
+const readerAsUnitInferred = reader.asUnit()
+export const readerAsUnitIsExact: Equal<
+  typeof readerAsUnitInferred,
+  Reader<FloorEnv, Unit>
+> = true
+
+const ioDoAsInferred = IO.do(function* () {
+  const v = yield* io.as('x')
+  const vIsString: Equal<typeof v, string> = true
+  void vIsString
+  return v
+})
+export const ioDoAs: IO<string> = ioDoAsInferred

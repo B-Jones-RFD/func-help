@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { AsyncIO, Except, IO } from '../src/index.js'
+import { AsyncIO, Except, IO, type Unit } from '../src/index.js'
 
 describe('AsyncIO types', () => {
   it('should type of as an AsyncIO of the value', () => {
@@ -160,5 +160,46 @@ describe('AsyncIO.do with concurrently', () => {
       return pair[0]
     })
     expectTypeOf(prog).toEqualTypeOf<AsyncIO<number>>()
+  })
+})
+
+describe('AsyncIO helper types', () => {
+  const e = new Error('boom')
+
+  it('should type failed as AsyncIO<never>, assignable to any AsyncIO', () => {
+    const failed = AsyncIO.failed(e)
+    expectTypeOf(failed).toEqualTypeOf<AsyncIO<never>>()
+    const asNumber: AsyncIO<number> = failed
+    void asNumber
+    expectTypeOf(AsyncIO.failed<number>(e)).toEqualTypeOf<AsyncIO<number>>()
+  })
+
+  it('should type join as the inner AsyncIO', () => {
+    expectTypeOf(AsyncIO.join(AsyncIO.of(AsyncIO.of(1)))).toEqualTypeOf<
+      AsyncIO<number>
+    >()
+    // @ts-expect-error the value must itself be an AsyncIO
+    AsyncIO.join(AsyncIO.of(1))
+  })
+
+  it('should type as by its value, widened by an explicit type argument', () => {
+    expectTypeOf(AsyncIO.of(1).as('x')).toEqualTypeOf<AsyncIO<string>>()
+    expectTypeOf(AsyncIO.of(1).as<string | undefined>('x')).toEqualTypeOf<
+      AsyncIO<string | undefined>
+    >()
+  })
+
+  it('should type asUnit as AsyncIO<Unit>', () => {
+    expectTypeOf(AsyncIO.of(1).asUnit()).toEqualTypeOf<AsyncIO<Unit>>()
+  })
+
+  it('should bind the value type of failed and as in AsyncIO.do', () => {
+    AsyncIO.do(function* () {
+      const n = yield* AsyncIO.failed<number>(e)
+      expectTypeOf(n).toEqualTypeOf<number>()
+      const s = yield* AsyncIO.of(1).as('x')
+      expectTypeOf(s).toEqualTypeOf<string>()
+      return s
+    })
   })
 })

@@ -5,7 +5,7 @@
  * @module
  */
 
-import type { Monad } from '../types.js'
+import type { Monad, Unit } from '../types.js'
 import { Do } from '../utils/Do.js'
 import { Except } from './Except.js'
 import { toError } from '../utils/toError.js'
@@ -101,6 +101,66 @@ export class IO<A> implements Monad<A> {
     return new IO<A>(SYNC, effect)
   }
 
+  /**
+   * An `IO` whose `run()` throws `error` itself. Building it throws nothing.
+   *
+   * This is Haskell's `throwIO` (Control.Exception), named `failed` to match
+   * `Except.failed`; Haskell's `fail` is MonadFail with a string message, so
+   * that name would mislead. `A` defaults to `never` so the result is
+   * assignable to any `IO<A>`.
+   *
+   * Where a throw surfaces: `run()` throws `error`, on every run; `attempt`
+   * turns it into a failed `Except` holding `error`.
+   *
+   * @typeParam A - The value type the result is used as.
+   * @param error - The error `run()` throws.
+   * @returns An `IO` that throws `error` each time it is run.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const missing: IO<number> = IO.failed(new Error('missing'))
+   * missing.attempt().run().isError() // true
+   */
+  static failed<A = never>(error: Error): IO<A> {
+    return new IO<A>(SYNC, () => {
+      throw error
+    })
+  }
+
+  /**
+   * Lift an `Except` into `IO`: ok gives the value from `run()`, and a
+   * failure throws its `Error` itself from `run()`.
+   *
+   * It is the inverse of `attempt`: `IO.fromExcept(x).attempt().run()` gives
+   * back an `Except` like `x`, holding the same `Error`. `AsyncIO.fromExcept`
+   * is its async twin.
+   *
+   * This is Haskell's `either throwIO pure` (or `liftEither` in MonadError),
+   * named to match `AsyncIO.fromExcept`.
+   *
+   * Where a throw surfaces: building it throws nothing; `run()` throws the
+   * failure's `Error`, on every run.
+   *
+   * @typeParam A - The ok value type.
+   * @param except - The `Except` to lift.
+   * @returns An `IO` that produces the ok value, or throws the error.
+   * @example
+   * import { Except, IO } from '@b-jones-rfd/func-help'
+   *
+   * const port: number = IO.fromExcept(Except.ok(80)).run() // 80
+   * // IO.fromExcept(Except.failed(new Error('bad'))).run() throws that Error
+   */
+  static fromExcept<A>(except: Except<A>): IO<A> {
+    return new IO<A>(SYNC, () =>
+      except.fold<A>(
+        (e) => {
+          throw e
+        },
+        (a) => a
+      )
+    )
+  }
+
   /* -----------------------------------------------------------------------
    * Monad operations
    * -------------------------------------------------------------------- */
@@ -185,6 +245,52 @@ export class IO<A> implements Monad<A> {
   }
 
   /**
+   * Replace the success value with `value`, keeping everything else.
+   *
+   * This is Haskell's `<$` (Data.Functor), or `$>` flipped; operators aren't
+   * available, so it takes the name PureScript and fp-ts use. `value` is
+   * taken as it is, not computed: use `map` to compute it from the value.
+   * Give `B` to widen the type, as in `as<T | undefined>(value)`.
+   *
+   * The effect still runs, once per `run()`. A throw from it is thrown
+   * from `run()`.
+   *
+   * @typeParam B - The new value type.
+   * @param value - The value to put in place of the success value.
+   * @returns An `IO` that runs this effect and produces `value`.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const lines: string[] = []
+   * const save = IO.from(() => lines.push('saved'))
+   * save.as('done').run() // 'done', and lines holds 'saved'
+   */
+  as<B>(value: B): IO<B> {
+    return this.map(() => value)
+  }
+
+  /**
+   * Replace the success value with `Unit` (`undefined`), keeping everything
+   * else: for a computation run only for its effect.
+   *
+   * This is Haskell's `void` (Data.Functor). `.void()` would read as the
+   * operator, so it is named for the `Unit` it returns, as fp-ts names it.
+   *
+   * The effect still runs, once per `run()`. A throw from it is thrown
+   * from `run()`.
+   *
+   * @returns An `IO` that runs this effect and produces `undefined`.
+   * @example
+   * import { IO, type Unit } from '@b-jones-rfd/func-help'
+   *
+   * const lines: string[] = []
+   * const save: IO<Unit> = IO.from(() => lines.push('saved')).asUnit()
+   */
+  asUnit(): IO<Unit> {
+    return this.map((): Unit => undefined)
+  }
+
+  /**
    * Sequence a further effect that depends on this IO's value.
    *
    * If `f` throws, the error is thrown from `run()`.
@@ -203,6 +309,31 @@ export class IO<A> implements Monad<A> {
    */
   bind<B>(f: (a: A) => IO<B>): IO<B> {
     return new IO<B>(BIND, this, f)
+  }
+
+  /**
+   * Flatten an `IO` that produces an `IO` into one that runs the outer
+   * effect, then the inner one, and produces the inner value.
+   *
+   * This is Haskell's `join` (Control.Monad). It is a static, like
+   * `IO.sequence`, because a method can't require its value to be an
+   * `IO` itself without a `this` parameter. `IO.join(m)` is the same as
+   * `m.bind((inner) => inner)`.
+   *
+   * Nothing runs until `run()`. A throw from either layer is thrown from
+   * `run()`.
+   *
+   * @typeParam A - The inner value type.
+   * @param nested - The `IO` that produces an `IO`.
+   * @returns An `IO` that runs both layers in order.
+   * @example
+   * import { IO } from '@b-jones-rfd/func-help'
+   *
+   * const pick = IO.from(() => IO.of('chosen'))
+   * IO.join(pick).run() // 'chosen'
+   */
+  static join<A>(nested: IO<IO<A>>): IO<A> {
+    return nested.bind((inner) => inner)
   }
 
   /**

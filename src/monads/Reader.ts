@@ -7,7 +7,7 @@
  * @module
  */
 
-import type { Monad } from '../types.js'
+import type { Monad, Unit } from '../types.js'
 import { Do } from '../utils/Do.js'
 
 // The kinds of step a Reader is built from. `run` walks them in a loop, so a
@@ -154,6 +154,51 @@ export class Reader<in R, out A> implements Monad<A> {
   }
 
   /**
+   * Replace the success value with `value`, keeping everything else.
+   *
+   * This is Haskell's `<$` (Data.Functor), or `$>` flipped; operators aren't
+   * available, so it takes the name PureScript and fp-ts use. `value` is
+   * taken as it is, not computed: use `map` to compute it from the value.
+   * Give `B` to widen the type, as in `as<T | undefined>(value)`.
+   *
+   * This Reader still runs with the environment given to `run`. A throw
+   * from it is thrown from `run()`.
+   *
+   * @typeParam B - The new value type.
+   * @param value - The value to put in place of the success value.
+   * @returns A Reader that runs this one and yields `value`.
+   * @example
+   * import { Reader } from '@b-jones-rfd/func-help'
+   *
+   * const debug = Reader.asks((env: { debug: boolean }) => env.debug)
+   * debug.as('ready').run({ debug: true }) // 'ready'
+   */
+  as<B>(value: B): Reader<R, B> {
+    return this.map(() => value)
+  }
+
+  /**
+   * Replace the success value with `Unit` (`undefined`), keeping everything
+   * else: for a computation run only for its effect.
+   *
+   * This is Haskell's `void` (Data.Functor). `.void()` would read as the
+   * operator, so it is named for the `Unit` it returns, as fp-ts names it.
+   *
+   * This Reader still runs with the environment given to `run`. A throw
+   * from it is thrown from `run()`.
+   *
+   * @returns A Reader that runs this one and yields `undefined`.
+   * @example
+   * import { Reader } from '@b-jones-rfd/func-help'
+   *
+   * const debug = Reader.asks((env: { debug: boolean }) => env.debug)
+   * debug.asUnit().run({ debug: true }) // undefined
+   */
+  asUnit(): Reader<R, Unit> {
+    return this.map((): Unit => undefined)
+  }
+
+  /**
    * Sequence a step that depends on this step's value; the next Reader gets
    * the same environment.
    *
@@ -177,6 +222,36 @@ export class Reader<in R, out A> implements Monad<A> {
    */
   bind<B>(f: (a: A) => Reader<R, B>): Reader<R, B> {
     return new Reader<R, B>(BIND, this, f)
+  }
+
+  /**
+   * Flatten a `Reader` that produces a `Reader` into one: both layers read
+   * the environment given to `run`.
+   *
+   * This is Haskell's `join` (Control.Monad). It is a static, like the
+   * other monads' `sequence`, because a method can't require its value to be
+   * a `Reader` itself without a `this` parameter. `Reader.join(m)` is the
+   * same as `m.bind((inner) => inner)`.
+   *
+   * The inner Reader is a later step, so a `local` on the outer one doesn't
+   * reach it, as with `bind`. A throw from either layer is thrown from
+   * `run()`.
+   *
+   * @typeParam R - The environment both layers read.
+   * @typeParam A - The inner value type.
+   * @param nested - The `Reader` that produces a `Reader`.
+   * @returns A `Reader` that runs both layers with the same environment.
+   * @example
+   * import { Reader } from '@b-jones-rfd/func-help'
+   *
+   * type Env = { host: string; port: number }
+   * const nested = Reader.asks((env: Env) =>
+   *   Reader.asks((e: Env) => `${env.host}:${e.port}`)
+   * )
+   * Reader.join(nested).run({ host: 'localhost', port: 80 }) // 'localhost:80'
+   */
+  static join<R, A>(nested: Reader<R, Reader<R, A>>): Reader<R, A> {
+    return nested.bind((inner) => inner)
   }
 
   /* -----------------------------------------------------------------------

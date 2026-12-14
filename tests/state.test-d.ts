@@ -1,6 +1,6 @@
 import { describe, it, expectTypeOf } from 'vitest'
 import { IO, State } from '../src/index.js'
-import type { StatePair } from '../src/index.js'
+import type { StatePair, Unit } from '../src/index.js'
 
 type S = { count: number }
 
@@ -120,5 +120,24 @@ describe('State.do', () => {
     }
     // @ts-expect-error a State.do block may only yield States
     State.do(mixed)
+  })
+})
+
+describe('State helper types', () => {
+  it('should keep the state type through join', () => {
+    const nested = {} as State<S, State<S, number>>
+    expectTypeOf(State.join(nested)).toEqualTypeOf<State<S, number>>()
+  })
+
+  it('should reject mismatched state types in join', () => {
+    const nested = {} as State<number, State<string, number>>
+    // @ts-expect-error the state type is invariant, so both layers must share it
+    State.join(nested)
+  })
+
+  it('should keep the state type through as and asUnit', () => {
+    const step = State.get<S>()
+    expectTypeOf(step.as('x')).toEqualTypeOf<State<S, string>>()
+    expectTypeOf(step.asUnit()).toEqualTypeOf<State<S, Unit>>()
   })
 })

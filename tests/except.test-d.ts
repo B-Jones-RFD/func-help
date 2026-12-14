@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { Either, Except } from '../src/index.js'
+import { Either, Except, type Unit } from '../src/index.js'
 
 describe('Except.match', () => {
   it('should infer the result type from the handlers', () => {
@@ -223,5 +223,26 @@ describe('Except.sequence and Except.traverse', () => {
   it('should reject an array holding something other than an Except', () => {
     // @ts-expect-error every item must be an Except
     Except.sequence([Either.right(1)])
+  })
+})
+
+describe('Except helper types', () => {
+  it('should type join as the inner Except', () => {
+    expectTypeOf(Except.join(Except.ok(Except.ok(1)))).toEqualTypeOf<
+      Except<number>
+    >()
+    // @ts-expect-error the value must itself be an Except
+    Except.join(Except.ok(1))
+  })
+
+  it('should type as by its value, widened by an explicit type argument', () => {
+    expectTypeOf(Except.ok(1).as('x')).toEqualTypeOf<Except<string>>()
+    expectTypeOf(Except.ok(1).as<string | undefined>('x')).toEqualTypeOf<
+      Except<string | undefined>
+    >()
+  })
+
+  it('should type asUnit as Except<Unit>', () => {
+    expectTypeOf(Except.ok(1).asUnit()).toEqualTypeOf<Except<Unit>>()
   })
 })

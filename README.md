@@ -196,7 +196,18 @@ readConfig
   ) // 'failed: no config file'
 ```
 
-**Where a throw surfaces:** a throw in the effect or in a function you pass to `map`, `bind` or `tap` is thrown from `run()`, not from the call that built the `IO`. After `attempt()`, a throw anywhere earlier in the chain becomes a failed `Except` instead, and a non-`Error` is wrapped as `Except.tryCatch` wraps it. A function chained after `attempt()` throws from `run()` as usual, and a promise an `IO` returns is not awaited, so its rejection is not captured; use `AsyncIO` for that. For `IO.traverse` and `IO.sequence`, a throw from `f` or from an item is thrown from `run()`, and the items after it don't run.
+`IO.failed(error)` is an `IO` whose `run()` throws `error`, and `IO.fromExcept(except)` lifts an `Except`: ok gives its value, and a failure throws its `Error`. `IO.fromExcept` undoes `attempt`, so a step that may fail ends without a `throw` inside `map`.
+
+```ts
+import { Except, IO } from '@b-jones-rfd/func-help'
+
+const commit = (ok: boolean): IO<number> =>
+  IO.fromExcept(ok ? Except.ok(1) : Except.failed(new Error('rolled back')))
+
+commit(false).attempt().run() // a failed Except holding the 'rolled back' Error
+```
+
+**Where a throw surfaces:** a throw in the effect or in a function you pass to `map`, `bind` or `tap` is thrown from `run()`, not from the call that built the `IO`. `IO.failed`, and `IO.fromExcept` of a failure, throw the `Error` itself from `run()`, on every run. After `attempt()`, a throw anywhere earlier in the chain becomes a failed `Except` instead, and a non-`Error` is wrapped as `Except.tryCatch` wraps it. A function chained after `attempt()` throws from `run()` as usual, and a promise an `IO` returns is not awaited, so its rejection is not captured; use `AsyncIO` for that. For `IO.traverse` and `IO.sequence`, a throw from `f` or from an item is thrown from `run()`, and the items after it don't run.
 
 ### AsyncIO
 
@@ -223,7 +234,7 @@ const broken = AsyncIO.from<number>(() => {
 await broken.run().catch((e: unknown) => console.error(e))
 ```
 
-`AsyncIO.fromIO(io)` lifts an `IO`, which runs each time the `AsyncIO` runs. `AsyncIO.fromExcept(except)` lifts an `Except`: a failure rejects with its `Error` itself. `attempt()` turns a rejection back into data, giving an `AsyncIO<Except<A>>` whose `run()` never rejects.
+`AsyncIO.fromIO(io)` lifts an `IO`, which runs each time the `AsyncIO` runs. `AsyncIO.fromExcept(except)` lifts an `Except`: a failure rejects with its `Error` itself. `AsyncIO.failed(error)` is an `AsyncIO` whose `run()` rejects with `error`, the same as `AsyncIO.fromExcept(Except.failed(error))`; no rejected promise exists until `run()`. `attempt()` turns a rejection back into data, giving an `AsyncIO<Except<A>>` whose `run()` never rejects.
 
 ```ts
 import { AsyncIO } from '@b-jones-rfd/func-help'
@@ -239,7 +250,7 @@ result.fold(
 ) // 'failed: offline'
 ```
 
-**Where a throw surfaces:** every error, including a synchronous throw from the `from` effect, a throw from an IO lifted with `fromIO`, and a throw in a function you pass to `map`, `bind` or `tap`, rejects the promise `run()` returns. `run()` never throws. After `attempt()`, every such error becomes a failed `Except` instead (a non-`Error` is wrapped as `Except.tryCatch` wraps it), and a function chained after `attempt()` rejects as usual. For the many-value statics, a throw from `f` or a rejected item rejects `run()`: `traverse` and `sequence` don't start the items after it, and `mapConcurrently` and `concurrently` reject with the first rejection in time while the rest keep running.
+**Where a throw surfaces:** `AsyncIO.failed` rejects with its `Error` itself. Every error, including a synchronous throw from the `from` effect, a throw from an IO lifted with `fromIO`, and a throw in a function you pass to `map`, `bind` or `tap`, rejects the promise `run()` returns. `run()` never throws. After `attempt()`, every such error becomes a failed `Except` instead (a non-`Error` is wrapped as `Except.tryCatch` wraps it), and a function chained after `attempt()` rejects as usual. For the many-value statics, a throw from `f` or a rejected item rejects `run()`: `traverse` and `sequence` don't start the items after it, and `mapConcurrently` and `concurrently` reject with the first rejection in time while the rest keep running.
 
 ### Moving between types
 
@@ -247,6 +258,7 @@ The types convert into one another along one route, from synchronous and pure to
 
 - **`Either` to `Except`:** `mapLeft` the `Left` to an `Error`, then `Except.fromEither`. `toEither()` goes back.
 - **`IO` to `AsyncIO`:** `AsyncIO.fromIO`.
+- **`Except` to `IO`:** `IO.fromExcept`; a failure throws its `Error` from `run()`.
 - **`Except` to `AsyncIO`:** `AsyncIO.fromExcept`; a failure rejects with its `Error`.
 - **Back to data:** `attempt()` on an `IO` or `AsyncIO` turns a throw or rejection into a failed `Except`.
 
@@ -321,6 +333,35 @@ const [user, theme] = await AsyncIO.concurrently([loadUser, loadTheme]).run()
 - Haskell's `concurrently` takes two actions and returns a pair; this one takes any number, typed per position.
 
 [`examples/many.ts`](examples/many.ts) runs each of these, including a form validated with `Either.sequenceAll`, and shows `traverse` taking the sum of the delays where `mapConcurrently` takes about the longest.
+
+### Flattening and replacing values
+
+Every type has a static `join` and two instance methods, `as` and `asUnit`:
+
+- **`T.join(nested)`** flattens a `T` holding a `T` into one, as `nested.bind((inner) => inner)` does. For `Either` and `Except` the outer failure wins, then the inner one; `IO` and `AsyncIO` run the outer effect, then the inner one; `State` threads the state through both; `Reader` gives both the same environment. `Either.join` keeps one Left type: an inner Left that is a subtype of the outer one is widened to it, and an unrelated one is a type error. It is Haskell's `join`, as a static like `sequence`, because a method can't require its value to be a `T` itself.
+- **`m.as(value)`** replaces the success value, as `m.map(() => value)` does, leaving failures, effects, state and environment as they are. Give the type argument to widen: `applied.as<Change | undefined>(change)`. It is Haskell's `<$`; operators aren't available, so it takes the name PureScript and fp-ts use.
+- **`m.asUnit()`** replaces the success value with `undefined`, typed as the exported `Unit`. It is Haskell's `void`, named for its result as in fp-ts, because `.void()` would read as the operator.
+
+```ts
+import { Either, IO, type Unit } from '@b-jones-rfd/func-help'
+
+type AppError = { code: string }
+const nested: Either<AppError, Either<AppError, number>> = Either.right(
+  Either.right(1)
+)
+Either.join(nested) // Right(1)
+
+type Change = { id: number }
+const change: Change = { id: 7 }
+const lastChange = Either.right<string, AppError>('applied').as<
+  Change | undefined
+>(change) // Either<AppError, Change | undefined>
+
+const lines: string[] = []
+const log = (msg: string): IO<Unit> => IO.from(() => lines.push(msg)).asUnit()
+```
+
+A failure passes through `as` and `asUnit` as the same value, and none of them calls your code, so where a throw surfaces is the same as for `map` and `bind`. [`examples/helpers.ts`](examples/helpers.ts) runs each of these, with `IO.fromExcept` and `AsyncIO.failed`.
 
 ### State
 
@@ -474,9 +515,12 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `Either.traverse`     | static method   | Apply `f` to each item and collect the Rights; the first Left stops it. Haskell's `traverse`.                                                       |
 | `Either.sequence`     | static method   | An array (or tuple) of Eithers as an Either of an array (or tuple); the first Left wins. Haskell's `sequence`.                                      |
 | `Either.sequenceAll`  | static method   | An array (or tuple) of Eithers as an Either of an array (or tuple); every Left is collected, in order. Haskell's `sequenceA` over `Validation`.     |
+| `Either.join`         | static method   | Flatten an `Either` holding an `Either`; the outer Left wins. Haskell's `join`.                                                                     |
 | `isLeft`              | instance method | Type guard: narrows to the `Left` side.                                                                                                             |
 | `isRight`             | instance method | Type guard: narrows to the `Right` side.                                                                                                            |
 | `map`                 | instance method | Apply `f` to a `Right`; a `Left` passes through. Haskell's `fmap`.                                                                                  |
+| `as`                  | instance method | Replace the `Right` value; a `Left` passes through. Haskell's `<$`.                                                                                 |
+| `asUnit`              | instance method | Replace the `Right` value with `Unit`. Haskell's `void`.                                                                                            |
 | `bind`                | instance method | Chain a step that returns an `Either`; a `Left` short-circuits. Haskell's `>>=`.                                                                    |
 | `fold`                | instance method | Collapse to one value with `onLeft` or `onRight`. Haskell's `either`.                                                                               |
 | `match`               | instance method | Collapse to one value with handlers `{ left, right }`.                                                                                              |
@@ -502,9 +546,12 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `Except.do`           | static method   | A `do` block over `Except`: `yield*` binds each success, and the first failure stops it. Haskell's `do`. |
 | `Except.traverse`     | static method   | Apply `f` to each item and collect the values; the first failure stops it. Haskell's `traverse`.         |
 | `Except.sequence`     | static method   | An array (or tuple) of `Except`s as an `Except` of an array (or tuple). Haskell's `sequence`.            |
+| `Except.join`         | static method   | Flatten an `Except` holding an `Except`; the outer failure wins. Haskell's `join`.                       |
 | `isError`             | instance method | `true` for a failure.                                                                                    |
 | `isOk`                | instance method | `true` for a success.                                                                                    |
 | `map`                 | instance method | Apply `f` to a success; a failure passes through. Haskell's `fmap`.                                      |
+| `as`                  | instance method | Replace the success value; a failure passes through. Haskell's `<$`.                                     |
+| `asUnit`              | instance method | Replace the success value with `Unit`. Haskell's `void`.                                                 |
 | `bind`                | instance method | Chain a step that returns an `Except`; a failure short-circuits. Haskell's `>>=`.                        |
 | `fold`                | instance method | Collapse to one value with `onError` or `onSuccess`.                                                     |
 | `match`               | instance method | Collapse to one value with handlers `{ failed, ok }`.                                                    |
@@ -522,11 +569,16 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `IO`                | class           | A synchronous side effect, run only by `run()`. Haskell's `IO a`.                                      |
 | `IO.of`             | static method   | Lift a value into `IO`. Haskell's `pure`.                                                              |
 | `IO.from`           | static method   | Wrap a side effect without running it.                                                                 |
+| `IO.failed`         | static method   | An `IO` whose `run()` throws `error`. Haskell's `throwIO`.                                             |
+| `IO.fromExcept`     | static method   | Lift an `Except`; a failure throws its `Error` from `run()`. The inverse of `attempt`.                 |
 | `IO.do`             | static method   | A `do` block as an `IO`: `yield*` binds each result. Runs only on `run()`. Haskell's `do`.             |
 | `IO.traverse`       | static method   | An `IO` that applies `f` to each item and runs the results in order. Haskell's `traverse`.             |
 | `IO.sequence`       | static method   | An `IO` that runs an array (or tuple) of `IO`s in order. Haskell's `sequence`.                         |
+| `IO.join`           | static method   | Flatten an `IO` that produces an `IO`; runs both in order. Haskell's `join`.                           |
 | `run`               | instance method | Run the effect and return its result. Runs the whole chain on every call.                              |
 | `map`               | instance method | Transform the result. Haskell's `fmap`.                                                                |
+| `as`                | instance method | Replace the result, still running the effect. Haskell's `<$`.                                          |
+| `asUnit`            | instance method | Replace the result with `Unit`, still running the effect. Haskell's `void`.                            |
 | `bind`              | instance method | Chain a step that returns an `IO`. Haskell's `>>=`.                                                    |
 | `tap`               | instance method | Run an extra side effect with the result, keeping the result.                                          |
 | `attempt`           | instance method | An `IO<Except<A>>`: a throw in the chain becomes a failure, and `run()` never throws. Haskell's `try`. |
@@ -541,13 +593,17 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `AsyncIO.from`            | static method   | Wrap a promise-returning effect without running it.                                                                              |
 | `AsyncIO.fromIO`          | static method   | Lift an `IO`; it runs each time the `AsyncIO` runs. Haskell's `liftIO`.                                                          |
 | `AsyncIO.fromExcept`      | static method   | Lift an `Except`; a failure rejects with its `Error`. Haskell's `liftEither`.                                                    |
+| `AsyncIO.failed`          | static method   | An `AsyncIO` whose `run()` rejects with `error`. Haskell's `throwIO`.                                                            |
 | `AsyncIO.do`              | static method   | A `do` block as an `AsyncIO`: `yield*` waits for and binds each result. Haskell's `do`.                                          |
 | `AsyncIO.traverse`        | static method   | Apply `f` to each item and run the results one after another. Haskell's `traverse`.                                              |
 | `AsyncIO.sequence`        | static method   | Run an array (or tuple) of `AsyncIO`s one after another. Haskell's `sequence`.                                                   |
 | `AsyncIO.mapConcurrently` | static method   | Apply `f` to each item and run the results at the same time, in input order. Haskell's `mapConcurrently` (async).                |
 | `AsyncIO.concurrently`    | static method   | Run an array (or tuple) of `AsyncIO`s at the same time; a typed `Promise.all`. Haskell's `concurrently` (async), for any number. |
+| `AsyncIO.join`            | static method   | Flatten an `AsyncIO` that produces an `AsyncIO`; runs both in order. Haskell's `join`.                                           |
 | `run`                     | instance method | Run the effect and return a promise of its result. Never throws; every error rejects.                                            |
 | `map`                     | instance method | Transform the result once it resolves. Haskell's `fmap`.                                                                         |
+| `as`                      | instance method | Replace the result, still running the effect. Haskell's `<$`.                                                                    |
+| `asUnit`                  | instance method | Replace the result with `Unit`, still running the effect. Haskell's `void`.                                                      |
 | `bind`                    | instance method | Chain a step that returns an `AsyncIO`. Haskell's `>>=`.                                                                         |
 | `tap`                     | instance method | Run an extra side effect with the result, keeping the result.                                                                    |
 | `attempt`                 | instance method | An `AsyncIO<Except<A>>`: a rejection in the chain becomes a failure, and `run()` never rejects. Haskell's `try`.                 |
@@ -555,22 +611,25 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 
 ### State
 
-| Export              | Kind            | Summary                                                                                    |
-| ------------------- | --------------- | ------------------------------------------------------------------------------------------ |
-| `State`             | class           | A computation over a state `S` that produces an `A`. Haskell's `State s a`.                |
-| `State.of`          | static method   | Lift a value, leaving the state unchanged. Haskell's `pure`.                               |
-| `State.get`         | static method   | Produce the current state.                                                                 |
-| `State.put`         | static method   | Replace the state.                                                                         |
-| `State.modify`      | static method   | Transform the state with `f`.                                                              |
-| `State.gets`        | static method   | Produce a value projected from the state with `f`.                                         |
-| `State.do`          | static method   | A `do` block as a `State`: `yield*` binds each value, threading the state. Haskell's `do`. |
-| `map`               | instance method | Transform the result. Haskell's `fmap`.                                                    |
-| `bind`              | instance method | Chain a step that returns a `State`. Haskell's `>>=`.                                      |
-| `run`               | instance method | Run from `initial`, returning `[result, finalState]`. Haskell's `runState`.                |
-| `eval`              | instance method | Run from `initial`, returning the result only. Haskell's `evalState`.                      |
-| `exec`              | instance method | Run from `initial`, returning the final state only. Haskell's `execState`.                 |
-| `toFunction`        | instance method | A `(state) => [result, state]` function that runs the computation.                         |
-| `[Symbol.iterator]` | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.         |
+| Export              | Kind            | Summary                                                                                        |
+| ------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| `State`             | class           | A computation over a state `S` that produces an `A`. Haskell's `State s a`.                    |
+| `State.of`          | static method   | Lift a value, leaving the state unchanged. Haskell's `pure`.                                   |
+| `State.get`         | static method   | Produce the current state.                                                                     |
+| `State.put`         | static method   | Replace the state.                                                                             |
+| `State.modify`      | static method   | Transform the state with `f`.                                                                  |
+| `State.gets`        | static method   | Produce a value projected from the state with `f`.                                             |
+| `State.do`          | static method   | A `do` block as a `State`: `yield*` binds each value, threading the state. Haskell's `do`.     |
+| `State.join`        | static method   | Flatten a `State` that produces a `State`, threading the state through both. Haskell's `join`. |
+| `map`               | instance method | Transform the result. Haskell's `fmap`.                                                        |
+| `as`                | instance method | Replace the result, keeping the state change. Haskell's `<$`.                                  |
+| `asUnit`            | instance method | Replace the result with `Unit`, keeping the state change. Haskell's `void`.                    |
+| `bind`              | instance method | Chain a step that returns a `State`. Haskell's `>>=`.                                          |
+| `run`               | instance method | Run from `initial`, returning `[result, finalState]`. Haskell's `runState`.                    |
+| `eval`              | instance method | Run from `initial`, returning the result only. Haskell's `evalState`.                          |
+| `exec`              | instance method | Run from `initial`, returning the final state only. Haskell's `execState`.                     |
+| `toFunction`        | instance method | A `(state) => [result, state]` function that runs the computation.                             |
+| `[Symbol.iterator]` | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.             |
 
 ### Reader
 
@@ -581,7 +640,10 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `Reader.ask`        | static method   | Read the whole environment. Haskell's `ask`.                                                                       |
 | `Reader.asks`       | static method   | Read a value derived from the environment with `f`. Haskell's `asks`.                                              |
 | `Reader.do`         | static method   | A `do` block as a `Reader`; the environment is the most specific one yielded. Haskell's `do`.                      |
+| `Reader.join`       | static method   | Flatten a `Reader` that produces a `Reader`; both read the same environment. Haskell's `join`.                     |
 | `map`               | instance method | Transform the result. Haskell's `fmap`.                                                                            |
+| `as`                | instance method | Replace the result. Haskell's `<$`.                                                                                |
+| `asUnit`            | instance method | Replace the result with `Unit`. Haskell's `void`.                                                                  |
 | `bind`              | instance method | Chain a step that returns a `Reader`; it gets the same environment. Haskell's `>>=`.                               |
 | `local`             | instance method | Run this reader with `f(env)`; later steps see the original. Haskell's `local` (and `withReader`), as a method.    |
 | `run`               | instance method | Run with an environment and return the result. Haskell's `runReader`.                                              |

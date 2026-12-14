@@ -5,7 +5,7 @@
  * @module
  */
 
-import type { Monad } from '../types.js'
+import type { Monad, Unit } from '../types.js'
 import { Do } from '../utils/Do.js'
 import { toError } from '../utils/toError.js'
 import { Except } from './Except.js'
@@ -192,6 +192,35 @@ export class AsyncIO<A> implements Monad<A> {
     )
   }
 
+  /**
+   * An `AsyncIO` whose `run()` rejects with `error` itself. Building it
+   * creates no promise, so an `AsyncIO.failed` that is never run leaves no
+   * unhandled rejection.
+   *
+   * This is Haskell's `throwIO` (Control.Exception), named `failed` to match
+   * `Except.failed`; Haskell's `fail` is MonadFail with a string message, so
+   * that name would mislead. `A` defaults to `never` so the result is
+   * assignable to any `AsyncIO<A>`. It is the same as
+   * `AsyncIO.fromExcept(Except.failed(error))`, and settles at the same point.
+   *
+   * Where a throw surfaces: the promise `run()` returns rejects with `error`,
+   * on every run; `run()` itself doesn't throw. `attempt` turns it into a
+   * failed `Except` holding `error`.
+   *
+   * @typeParam A - The value type the result is used as.
+   * @param error - The error `run()` rejects with.
+   * @returns An `AsyncIO` that rejects with `error` each time it is run.
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const missing: AsyncIO<number> = AsyncIO.failed(new Error('missing'))
+   * const result = await missing.attempt().run()
+   * result.isError() // true
+   */
+  static failed<A = never>(error: Error): AsyncIO<A> {
+    return new AsyncIO<A>(ASYNC, () => Promise.reject(error))
+  }
+
   /* -----------------------------------------------------------------------
    * Monad operations
    * -------------------------------------------------------------------- */
@@ -317,6 +346,51 @@ export class AsyncIO<A> implements Monad<A> {
   }
 
   /**
+   * Replace the success value with `value`, keeping everything else.
+   *
+   * This is Haskell's `<$` (Data.Functor), or `$>` flipped; operators aren't
+   * available, so it takes the name PureScript and fp-ts use. `value` is
+   * taken as it is, not computed: use `map` to compute it from the value.
+   * Give `B` to widen the type, as in `as<T | undefined>(value)`.
+   *
+   * The effect still runs, once per `run()`. A throw or rejection from it
+   * rejects the promise `run()` returns.
+   *
+   * @typeParam B - The new value type.
+   * @param value - The value to put in place of the success value.
+   * @returns An `AsyncIO` that runs this effect and resolves to `value`.
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const save = AsyncIO.from(() => Promise.resolve(201))
+   * await save.as('done').run() // 'done'
+   */
+  as<B>(value: B): AsyncIO<B> {
+    return this.map(() => value)
+  }
+
+  /**
+   * Replace the success value with `Unit` (`undefined`), keeping everything
+   * else: for a computation run only for its effect.
+   *
+   * This is Haskell's `void` (Data.Functor). `.void()` would read as the
+   * operator, so it is named for the `Unit` it returns, as fp-ts names it.
+   *
+   * The effect still runs, once per `run()`. A throw or rejection from it
+   * rejects the promise `run()` returns.
+   *
+   * @returns An `AsyncIO` that runs this effect and resolves to `undefined`.
+   * @example
+   * import { AsyncIO, type Unit } from '@b-jones-rfd/func-help'
+   *
+   * const save = AsyncIO.from(() => Promise.resolve(201))
+   * const done: AsyncIO<Unit> = save.asUnit()
+   */
+  asUnit(): AsyncIO<Unit> {
+    return this.map((): Unit => undefined)
+  }
+
+  /**
    * Sequence a further `AsyncIO` that depends on this one's resolved value.
    *
    * This is Haskell's `>>=`.
@@ -337,6 +411,31 @@ export class AsyncIO<A> implements Monad<A> {
    */
   bind<B>(f: (a: A) => AsyncIO<B>): AsyncIO<B> {
     return new AsyncIO<B>(BIND, this, f)
+  }
+
+  /**
+   * Flatten an `AsyncIO` that produces an `AsyncIO` into one that runs the
+   * outer effect, then the inner one, and resolves to the inner value.
+   *
+   * This is Haskell's `join` (Control.Monad). It is a static, like
+   * `AsyncIO.sequence`, because a method can't require its value to be an
+   * `AsyncIO` itself without a `this` parameter. `AsyncIO.join(m)` is the
+   * same as `m.bind((inner) => inner)`.
+   *
+   * Nothing runs until `run()`. A throw or rejection from either layer
+   * rejects the promise `run()` returns.
+   *
+   * @typeParam A - The inner value type.
+   * @param nested - The `AsyncIO` that produces an `AsyncIO`.
+   * @returns An `AsyncIO` that runs both layers in order.
+   * @example
+   * import { AsyncIO } from '@b-jones-rfd/func-help'
+   *
+   * const pick = AsyncIO.of(AsyncIO.of('chosen'))
+   * await AsyncIO.join(pick).run() // 'chosen'
+   */
+  static join<A>(nested: AsyncIO<AsyncIO<A>>): AsyncIO<A> {
+    return nested.bind((inner) => inner)
   }
 
   /**

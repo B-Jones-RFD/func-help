@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { Either, Except } from '../src/index.js'
+import { Either, Except, type Unit } from '../src/index.js'
 
 describe('Either.tryCatch', () => {
   it('should type the Left as unknown without onError', () => {
@@ -347,5 +347,57 @@ describe('Either.do with sequenceAll', () => {
       return pair[1]
     })
     expectTypeOf(result).toEqualTypeOf<Either<(string | HostError)[], string>>()
+  })
+})
+
+describe('Either helper types', () => {
+  class HostError extends Error {
+    readonly kind = 'host'
+  }
+
+  it('should keep one Left type through join', () => {
+    const nested = {} as Either<string, Either<string, number>>
+    expectTypeOf(Either.join(nested)).toEqualTypeOf<Either<string, number>>()
+  })
+
+  it('should type join of a Right holding a Left', () => {
+    expectTypeOf(Either.join(Either.of(Either.left('e')))).toEqualTypeOf<
+      Either<string, never>
+    >()
+  })
+
+  it('should accept an inner Left that is a subtype, widened as bind does', () => {
+    const nested = {} as Either<Error, Either<HostError, number>>
+    expectTypeOf(Either.join(nested)).toEqualTypeOf<Either<Error, number>>()
+  })
+
+  it('should reject unrelated Left types in join', () => {
+    const nested = {} as Either<string, Either<number, number>>
+    // @ts-expect-error string and number Lefts don't mix
+    Either.join(nested)
+  })
+
+  it('should widen as with an explicit type argument', () => {
+    type Change = { id: number }
+    const change: Change = { id: 1 }
+    const applied = Either.right<string, string>('saved')
+    expectTypeOf(applied.as<Change | undefined>(change)).toEqualTypeOf<
+      Either<string, Change | undefined>
+    >()
+    expectTypeOf(applied.as(change)).toEqualTypeOf<Either<string, Change>>()
+  })
+
+  it('should type asUnit as Either<L, Unit>', () => {
+    expectTypeOf(Either.right<number, string>(1).asUnit()).toEqualTypeOf<
+      Either<string, Unit>
+    >()
+  })
+
+  it('should bind the value type of as in Either.do', () => {
+    Either.do(function* () {
+      const s = yield* Either.right<number, string>(1).as('x')
+      expectTypeOf(s).toEqualTypeOf<string>()
+      return s
+    })
   })
 })

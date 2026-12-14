@@ -6,7 +6,7 @@
  * @module
  */
 
-import type { Monad, StatePair } from '../types.js'
+import type { Monad, StatePair, Unit } from '../types.js'
 import { Do } from '../utils/Do.js'
 
 // The kinds of step a State is built from. `run` walks them in a loop,
@@ -106,6 +106,49 @@ export class State<S, A> implements Monad<A> {
   }
 
   /**
+   * Replace the success value with `value`, keeping everything else.
+   *
+   * This is Haskell's `<$` (Data.Functor), or `$>` flipped; operators aren't
+   * available, so it takes the name PureScript and fp-ts use. `value` is
+   * taken as it is, not computed: use `map` to compute it from the value.
+   * Give `B` to widen the type, as in `as<T | undefined>(value)`.
+   *
+   * The state changes exactly as this step changes it. A throw from this
+   * step is thrown from `run()`, `eval()` or `exec()`.
+   *
+   * @typeParam B - The new value type.
+   * @param value - The value to put in place of the success value.
+   * @returns A State that runs this step and yields `value`.
+   * @example
+   * import { State } from '@b-jones-rfd/func-help'
+   *
+   * State.modify<number>((n) => n + 1).as('bumped').run(1) // ['bumped', 2]
+   */
+  as<B>(value: B): State<S, B> {
+    return this.map(() => value)
+  }
+
+  /**
+   * Replace the success value with `Unit` (`undefined`), keeping everything
+   * else: for a computation run only for its effect.
+   *
+   * This is Haskell's `void` (Data.Functor). `.void()` would read as the
+   * operator, so it is named for the `Unit` it returns, as fp-ts names it.
+   *
+   * The state changes exactly as this step changes it. A throw from this
+   * step is thrown from `run()`, `eval()` or `exec()`.
+   *
+   * @returns A State that runs this step and yields `undefined`.
+   * @example
+   * import { State } from '@b-jones-rfd/func-help'
+   *
+   * State.get<number>().asUnit().run(1) // [undefined, 1]
+   */
+  asUnit(): State<S, Unit> {
+    return this.map((): Unit => undefined)
+  }
+
+  /**
    * Sequence a step that depends on this step's value, passing the state
    * from one to the next.
    *
@@ -123,6 +166,33 @@ export class State<S, A> implements Monad<A> {
    */
   bind<B>(f: (a: A) => State<S, B>): State<S, B> {
     return new State<S, B>(BIND, this, f)
+  }
+
+  /**
+   * Flatten a `State` that produces a `State` into one step: the state
+   * threads through the outer step, then the inner one.
+   *
+   * This is Haskell's `join` (Control.Monad). It is a static, like the
+   * other monads' `sequence`, because a method can't require its value to be
+   * a `State` itself without a `this` parameter. `State.join(m)` is the same as
+   * `m.bind((inner) => inner)`.
+   *
+   * A throw from either layer is thrown from `run()`, `eval()` or `exec()`.
+   *
+   * @typeParam S - The state type of both layers.
+   * @typeParam A - The inner value type.
+   * @param nested - The `State` that produces a `State`.
+   * @returns A `State` that runs the outer step, then the inner one.
+   * @example
+   * import { State } from '@b-jones-rfd/func-help'
+   *
+   * const nested = State.modify<number>((n) => n + 1).map(() =>
+   *   State.modify<number>((n) => n * 10)
+   * )
+   * State.join(nested).exec(1) // 20
+   */
+  static join<S, A>(nested: State<S, State<S, A>>): State<S, A> {
+    return nested.bind((inner) => inner)
   }
 
   /* -----------------------------------------------------------------------

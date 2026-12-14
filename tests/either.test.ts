@@ -216,6 +216,66 @@ describe('Either.bind', () => {
   })
 })
 
+describe('Either.join', () => {
+  it('flattens a Right holding a Right', () => {
+    const nested = Either.right<Either<string, number>, string>(Either.right(1))
+    expect(view(Either.join(nested))).toStrictEqual(['right', 1])
+  })
+
+  it('gives an outer Left as it is', () => {
+    const left = { code: 'outer' }
+    const nested = Either.left<typeof left, Either<typeof left, number>>(left)
+    const joined = Either.join(nested)
+    expect(
+      joined.fold<unknown>(
+        (l) => l,
+        () => 'right'
+      )
+    ).toBe(left)
+  })
+
+  it('gives the Left a Right holds', () => {
+    const left = { code: 'inner' }
+    const nested = Either.right<Either<typeof left, number>, typeof left>(
+      Either.left(left)
+    )
+    expect(
+      Either.join(nested).fold<unknown>(
+        (l) => l,
+        () => 'right'
+      )
+    ).toBe(left)
+  })
+})
+
+describe('Either.as and Either.asUnit', () => {
+  const raw = (e: Either<unknown, unknown>) =>
+    e.fold<readonly [string, unknown]>(
+      (l) => ['left', l],
+      (r) => ['right', r]
+    )
+
+  it('replaces a Right value', () => {
+    const right = Either.right<number, string>(3)
+    expect(raw(right.as('b'))).toStrictEqual(['right', 'b'])
+    expect(raw(right.asUnit())).toStrictEqual(['right', undefined])
+  })
+
+  it('returns a Left as the same instance', () => {
+    const left = Either.left<string, number>('bad')
+    expect(left.as('b')).toBe(left)
+    expect(left.asUnit()).toBe(left)
+  })
+
+  it('binds the replaced value in Either.do', () => {
+    const prog = Either.do(function* () {
+      const x = yield* Either.right<number, string>(1).as('b')
+      return x
+    })
+    expect(raw(prog)).toStrictEqual(['right', 'b'])
+  })
+})
+
 describe('Either.mapLeft', () => {
   it('maps a Left', () => {
     expect(
@@ -942,5 +1002,82 @@ describe('Either.do with sequenceAll', () => {
       )
     ).toStrictEqual(["bad port 'http'", 'no host'])
     expect(after).not.toHaveBeenCalled()
+  })
+})
+
+describe('Either helpers laws', () => {
+  // A view that takes any Left and Right, for as and asUnit, which change
+  // the Right type.
+  const rawView = (e: Either<unknown, unknown>) =>
+    JSON.stringify(
+      e.fold<readonly [string, unknown]>(
+        (l) => ['left', l],
+        (r) => ['right', r]
+      )
+    )
+  const arbNested: fc.Arbitrary<Either<string, Either<string, number>>> =
+    fc.oneof(
+      arbEither.map((inner) =>
+        Either.right<Either<string, number>, string>(inner)
+      ),
+      fc.string().map((s) => Either.left<string, Either<string, number>>(s))
+    )
+  const leftOf = (e: Either<unknown, unknown>) =>
+    e.fold<unknown>(
+      (l) => l,
+      () => 'right'
+    )
+
+  it('join of of of a equals of a', () => {
+    fc.assert(
+      fc.property(fc.integer(), (a) => {
+        expect(rawView(Either.join(Either.of(Either.of(a))))).toBe(
+          rawView(Either.of(a))
+        )
+      })
+    )
+  })
+
+  it('join equals bind with identity', () => {
+    fc.assert(
+      fc.property(arbNested, (mm) => {
+        expect(view(Either.join(mm))).toStrictEqual(view(mm.bind((x) => x)))
+      })
+    )
+  })
+
+  it('join gives an outer or inner Left as the same value', () => {
+    fc.assert(
+      fc.property(fc.string(), (s) => {
+        const left = { s }
+        const outer = Either.left<typeof left, Either<typeof left, number>>(
+          left
+        )
+        const inner = Either.right<Either<typeof left, number>, typeof left>(
+          Either.left(left)
+        )
+        expect(leftOf(Either.join(outer))).toBe(left)
+        expect(leftOf(Either.join(inner))).toBe(left)
+      })
+    )
+  })
+
+  it('as equals map to a constant, and asUnit equals map to undefined', () => {
+    fc.assert(
+      fc.property(arbEither, fc.integer(), (m, b) => {
+        expect(rawView(m.as(b))).toBe(rawView(m.map(() => b)))
+        expect(rawView(m.asUnit())).toBe(rawView(m.map(() => undefined)))
+      })
+    )
+  })
+
+  it('as and asUnit keep a Left as the same instance', () => {
+    fc.assert(
+      fc.property(fc.string(), fc.integer(), (s, b) => {
+        const m = Either.left<{ s: string }, number>({ s })
+        expect(m.as(b)).toBe(m)
+        expect(m.asUnit()).toBe(m)
+      })
+    )
   })
 })

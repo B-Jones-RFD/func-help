@@ -1,5 +1,5 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { AsyncIO, type Except, IO } from '../src/index.js'
+import { AsyncIO, type Except, IO, type Unit } from '../src/index.js'
 
 describe('IO types', () => {
   it('should type of by its value', () => {
@@ -135,5 +135,51 @@ describe('IO.sequence and IO.traverse', () => {
   it('should reject an array holding something other than an IO', () => {
     // @ts-expect-error every item must be an IO
     IO.sequence([AsyncIO.of(1)])
+  })
+})
+
+describe('IO helper types', () => {
+  const e = new Error('boom')
+
+  it('should type fromExcept by the ok value', () => {
+    expectTypeOf(IO.fromExcept({} as Except<number>)).toEqualTypeOf<
+      IO<number>
+    >()
+  })
+
+  it('should type failed as IO<never>, assignable to any IO', () => {
+    const failed = IO.failed(e)
+    expectTypeOf(failed).toEqualTypeOf<IO<never>>()
+    const asNumber: IO<number> = failed
+    void asNumber
+    expectTypeOf(IO.failed<number>(e)).toEqualTypeOf<IO<number>>()
+  })
+
+  it('should type join as the inner IO', () => {
+    expectTypeOf(IO.join(IO.of(IO.of(1)))).toEqualTypeOf<IO<number>>()
+    // @ts-expect-error the value must itself be an IO
+    IO.join(IO.of(1))
+  })
+
+  it('should type as by its value, widened by an explicit type argument', () => {
+    expectTypeOf(IO.of(1).as('x')).toEqualTypeOf<IO<string>>()
+    expectTypeOf(IO.of(1).as('x')).toEqualTypeOf(IO.of(1).map(() => 'x'))
+    expectTypeOf(IO.of(1).as<string | undefined>('x')).toEqualTypeOf<
+      IO<string | undefined>
+    >()
+  })
+
+  it('should type asUnit as IO<Unit>', () => {
+    expectTypeOf(IO.of(1).asUnit()).toEqualTypeOf<IO<Unit>>()
+  })
+
+  it('should bind the value type of failed and as in IO.do', () => {
+    IO.do(function* () {
+      const n = yield* IO.failed<number>(e)
+      expectTypeOf(n).toEqualTypeOf<number>()
+      const s = yield* IO.of(1).as('x')
+      expectTypeOf(s).toEqualTypeOf<string>()
+      return s
+    })
   })
 })

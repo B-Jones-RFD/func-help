@@ -1,6 +1,6 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fc from 'fast-check'
-import { type Unit, type Except, IO, State } from '../src/index.js'
+import { type Unit, Except, IO, State } from '../src/index.js'
 import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 describe('IO', () => {
@@ -36,6 +36,16 @@ const arbIO: fc.Arbitrary<IO<number>> = fc.oneof(
   fc.integer().map((n) => IO.of(n)),
   fc.integer().map((n) => IO.from(() => n))
 )
+
+// Runs an IO and gives back what it threw, failing the test if it didn't.
+const thrownBy = (io: IO<unknown>): unknown => {
+  try {
+    io.run()
+  } catch (e) {
+    return e
+  }
+  throw new Error('expected run() to throw')
+}
 
 describe('IO laws', () => {
   itObeysMonadLaws({
@@ -159,6 +169,61 @@ describe('IO.bind', () => {
     expect(f).not.toHaveBeenCalled()
     expect(io.run()).toBe(1)
     expect(f).toHaveBeenCalledWith(1)
+  })
+})
+
+describe('IO.join', () => {
+  it('runs the outer effect, then the inner one, on every run', () => {
+    const log: string[] = []
+    const nested = IO.from(() => {
+      log.push('outer')
+      return IO.from(() => {
+        log.push('inner')
+        return 3
+      })
+    })
+    const joined = IO.join(nested)
+    expect(joined.run()).toBe(3)
+    expect(joined.run()).toBe(3)
+    expect(log).toStrictEqual(['outer', 'inner', 'outer', 'inner'])
+  })
+
+  it('runs nothing when built', () => {
+    const effect = vi.fn(() => IO.of(1))
+    IO.join(IO.from(effect))
+    expect(effect).not.toHaveBeenCalled()
+  })
+
+  it('throws an error from the inner IO from run', () => {
+    const error = new Error('inner')
+    const joined = IO.join(IO.of(IO.failed<number>(error)))
+    expect(thrownBy(joined)).toBe(error)
+  })
+})
+
+describe('IO.as and IO.asUnit', () => {
+  it('runs the effect once per run and produces the new value', () => {
+    const effect = vi.fn(() => 3)
+    const io = IO.from(effect)
+    expect(io.as('b').run()).toBe('b')
+    expect(io.asUnit().run()).toBeUndefined()
+    expect(effect).toHaveBeenCalledTimes(2)
+  })
+
+  it('throws an error from the effect itself from run', () => {
+    const error = new Error('boom')
+    expect(thrownBy(IO.failed<number>(error).as('b'))).toBe(error)
+    expect(thrownBy(IO.failed<number>(error).asUnit())).toBe(error)
+  })
+
+  it('binds the replaced value in IO.do, after the effect runs', () => {
+    const effect = vi.fn(() => 3)
+    const prog = IO.do(function* () {
+      const x = yield* IO.from(effect).as('b')
+      return x
+    })
+    expect(prog.run()).toBe('b')
+    expect(effect).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -349,6 +414,92 @@ describe('IO.do with attempt', () => {
     })
     expect(() => prog.run()).not.toThrow()
     expect(prog.run()).toBe('boom')
+  })
+})
+
+describe('IO.fromExcept', () => {
+  it('gives the ok value from run', () => {
+    expect(IO.fromExcept(Except.ok(5)).run()).toBe(5)
+  })
+
+  it("throws the failure's Error itself from run", () => {
+    const error = new Error('bad')
+    expect(thrownBy(IO.fromExcept(Except.failed<number>(error)))).toBe(error)
+  })
+
+  it('throws nothing and calls nothing when built', () => {
+    const error = new Error('bad')
+    const failed = Except.failed<number>(error)
+    const fold = vi.spyOn(failed, 'fold')
+    expect(() => IO.fromExcept(failed)).not.toThrow()
+    expect(fold).not.toHaveBeenCalled()
+  })
+
+  it('throws again on every run', () => {
+    const error = new Error('bad')
+    const io = IO.fromExcept(Except.failed<number>(error))
+    expect(thrownBy(io)).toBe(error)
+    expect(thrownBy(io)).toBe(error)
+  })
+
+  it('gives back a failed Except holding the same Error through attempt', () => {
+    const error = new Error('bad')
+    const result = IO.fromExcept(Except.failed<number>(error)).attempt().run()
+    expect(
+      result.fold<unknown>(
+        (e) => e,
+        () => 'ok'
+      )
+    ).toBe(error)
+  })
+})
+
+describe('IO.failed', () => {
+  it("doesn't throw when built", () => {
+    expect(() => IO.failed(new Error('boom'))).not.toThrow()
+  })
+
+  it('throws the error itself from run, on every run', () => {
+    const error = new Error('boom')
+    const io = IO.failed<number>(error)
+    expect(thrownBy(io)).toBe(error)
+    expect(thrownBy(io)).toBe(error)
+  })
+
+  it('gives a failed Except holding the error through attempt', () => {
+    const error = new Error('boom')
+    const result = IO.failed<number>(error).attempt().run()
+    expect(
+      result.fold<unknown>(
+        (e) => e,
+        () => 'ok'
+      )
+    ).toBe(error)
+  })
+
+  it("doesn't call a map chained after it", () => {
+    const f = vi.fn((n: number) => n + 1)
+    const io = IO.failed<number>(new Error('boom')).map(f)
+    expect(() => io.run()).toThrow()
+    expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('IO.do with failed', () => {
+  it('throws the error from run, not from the do call, and skips later steps', () => {
+    const error = new Error('stop')
+    const later = vi.fn(() => 1)
+    const program = (stop: boolean) =>
+      IO.do(function* () {
+        const a = yield* IO.of(1)
+        if (stop) yield* IO.failed(error)
+        const b = yield* IO.from(later)
+        return a + b
+      })
+    const failing = program(true)
+    expect(thrownBy(failing)).toBe(error)
+    expect(later).not.toHaveBeenCalled()
+    expect(program(false).run()).toBe(2)
   })
 })
 
@@ -653,5 +804,71 @@ describe('IO.traverse and IO.sequence at depth', () => {
   it('traverses DEPTH items in order', () => {
     const items = Array.from({ length: DEPTH }, (_, i) => i)
     expect(IO.traverse(items, (i) => IO.of(i)).run()).toStrictEqual(items)
+  })
+})
+
+describe('IO helpers laws', () => {
+  const arbNested: fc.Arbitrary<IO<IO<number>>> = fc.oneof(
+    arbIO.map((inner) => IO.of(inner)),
+    arbIO.map((inner) => IO.from(() => inner))
+  )
+  const arbExcept: fc.Arbitrary<Except<number>> = fc.oneof(
+    fc.integer().map((n) => Except.ok(n)),
+    fc.string().map((s) => Except.failed<number>(new Error(s)))
+  )
+  // The tag and the value or Error itself, so Errors compare by identity.
+  const parts = (e: Except<number>) =>
+    e.fold<readonly [string, unknown]>(
+      (err) => ['failed', err],
+      (a) => ['ok', a]
+    )
+
+  it('join of of of a equals of a', () => {
+    fc.assert(
+      fc.property(fc.integer(), (a) => {
+        expect(IO.join(IO.of(IO.of(a))).run()).toBe(IO.of(a).run())
+      })
+    )
+  })
+
+  it('join equals bind with identity', () => {
+    fc.assert(
+      fc.property(arbNested, (mm) => {
+        expect(IO.join(mm).run()).toBe(mm.bind((x) => x).run())
+      })
+    )
+  })
+
+  it('as equals map to a constant, and asUnit equals map to undefined', () => {
+    fc.assert(
+      fc.property(arbIO, fc.integer(), (m, b) => {
+        expect(m.as(b).run()).toBe(m.map(() => b).run())
+        expect(m.asUnit().run()).toBe(m.map(() => undefined).run())
+      })
+    )
+  })
+
+  it('fromExcept is the inverse of attempt', () => {
+    fc.assert(
+      fc.property(arbExcept, (x) => {
+        const [tag, value] = parts(IO.fromExcept(x).attempt().run())
+        const [xTag, xValue] = parts(x)
+        expect(tag).toBe(xTag)
+        expect(value).toBe(xValue)
+      })
+    )
+  })
+
+  it('failed gives a failed Except holding the error through attempt', () => {
+    fc.assert(
+      fc.property(fc.string(), (s) => {
+        const error = new Error(s)
+        expect(parts(IO.failed<number>(error).attempt().run())).toStrictEqual([
+          'failed',
+          error,
+        ])
+        expect(parts(IO.failed<number>(error).attempt().run())[1]).toBe(error)
+      })
+    )
   })
 })

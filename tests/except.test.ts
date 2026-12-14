@@ -278,6 +278,63 @@ describe('Except.bind', () => {
   })
 })
 
+describe('Except.join', () => {
+  it('flattens ok holding ok', () => {
+    expect(view(Except.join(Except.ok(Except.ok(1))))).toStrictEqual(['ok', 1])
+  })
+
+  it('gives an outer failure with its Error itself', () => {
+    const error = new Error('outer')
+    const joined = Except.join(Except.failed<Except<number>>(error))
+    expect(
+      joined.fold<unknown>(
+        (e) => e,
+        () => 'ok'
+      )
+    ).toBe(error)
+  })
+
+  it('gives the failure that ok holds, with its Error itself', () => {
+    const error = new Error('inner')
+    const joined = Except.join(Except.ok(Except.failed<number>(error)))
+    expect(
+      joined.fold<unknown>(
+        (e) => e,
+        () => 'ok'
+      )
+    ).toBe(error)
+  })
+})
+
+describe('Except.as and Except.asUnit', () => {
+  const raw = (e: Except<unknown>) =>
+    e.fold<readonly [string, unknown]>(
+      (err) => ['failed', err],
+      (a) => ['ok', a]
+    )
+
+  it('replaces an ok value', () => {
+    expect(raw(Except.ok(3).as('b'))).toStrictEqual(['ok', 'b'])
+    expect(raw(Except.ok(3).asUnit())).toStrictEqual(['ok', undefined])
+  })
+
+  it('keeps a failure, holding the same Error', () => {
+    const error = new Error('bad')
+    const failed = Except.failed<number>(error)
+    expect(raw(failed.as('b'))[1]).toBe(error)
+    expect(raw(failed.asUnit())[1]).toBe(error)
+    expect(failed.as('b')).toBe(failed)
+  })
+
+  it('binds the replaced value in Except.do', () => {
+    const prog = Except.do(function* () {
+      const x = yield* Except.ok(1).as('b')
+      return x
+    })
+    expect(raw(prog)).toStrictEqual(['ok', 'b'])
+  })
+})
+
 describe('Except.mapError', () => {
   it('maps a failure', () => {
     const failure = Except.failed<number>(new Error('bad'))
@@ -694,6 +751,78 @@ describe('Except many-values laws', () => {
         expect(viewList(Except.traverse(xs, f))).toStrictEqual(
           viewList(Except.sequence(xs.map((x, i) => f(x, i))))
         )
+      })
+    )
+  })
+})
+
+describe('Except helpers laws', () => {
+  // A view that takes any ok value, for as and asUnit, which change its type.
+  const rawView = (e: Except<unknown>) =>
+    JSON.stringify(
+      e.fold<readonly [string, unknown]>(
+        (err) => ['failed', err.message],
+        (a) => ['ok', a]
+      )
+    )
+  const errorOf = (e: Except<unknown>) =>
+    e.fold<unknown>(
+      (err) => err,
+      () => 'ok'
+    )
+  const arbNested: fc.Arbitrary<Except<Except<number>>> = fc.oneof(
+    arbExcept.map((inner) => Except.ok(inner)),
+    fc.string().map((s) => Except.failed<Except<number>>(new Error(s)))
+  )
+
+  it('join of of of a equals of a', () => {
+    fc.assert(
+      fc.property(fc.integer(), (a) => {
+        expect(view(Except.join(Except.of(Except.of(a))))).toStrictEqual(
+          view(Except.of(a))
+        )
+      })
+    )
+  })
+
+  it('join equals bind with identity', () => {
+    fc.assert(
+      fc.property(arbNested, (mm) => {
+        expect(view(Except.join(mm))).toStrictEqual(view(mm.bind((x) => x)))
+      })
+    )
+  })
+
+  it('join gives an outer or inner failure with the same Error', () => {
+    fc.assert(
+      fc.property(fc.string(), (s) => {
+        const error = new Error(s)
+        expect(errorOf(Except.join(Except.failed<Except<number>>(error)))).toBe(
+          error
+        )
+        expect(errorOf(Except.join(Except.ok(Except.failed(error))))).toBe(
+          error
+        )
+      })
+    )
+  })
+
+  it('as equals map to a constant, and asUnit equals map to undefined', () => {
+    fc.assert(
+      fc.property(arbExcept, fc.integer(), (m, b) => {
+        expect(rawView(m.as(b))).toBe(rawView(m.map(() => b)))
+        expect(rawView(m.asUnit())).toBe(rawView(m.map(() => undefined)))
+      })
+    )
+  })
+
+  it('as and asUnit keep a failure, holding the same Error', () => {
+    fc.assert(
+      fc.property(fc.string(), fc.integer(), (s, b) => {
+        const error = new Error(s)
+        const m = Except.failed<number>(error)
+        expect(errorOf(m.as(b))).toBe(error)
+        expect(errorOf(m.asUnit())).toBe(error)
       })
     )
   })
