@@ -233,6 +233,63 @@ describe('Either.sequence and Either.traverse', () => {
   })
 })
 
+describe('Either.sequenceAll', () => {
+  class HostError extends Error {
+    readonly kind = 'host'
+  }
+
+  it('should keep a tuple as a tuple, with or without as const', () => {
+    expectTypeOf(
+      Either.sequenceAll([Either.right(1), Either.right('a')])
+    ).toEqualTypeOf<Either<never[], [number, string]>>()
+    expectTypeOf(
+      Either.sequenceAll([Either.right(1), Either.right('a')] as const)
+    ).toEqualTypeOf<Either<never[], [number, string]>>()
+  })
+
+  it('should give an array of the union of the Lefts', () => {
+    const port = Either.right<number, string>(1)
+    const ok = Either.right<boolean, HostError>(true)
+    const name = Either.right<string, string>('a')
+    expectTypeOf(Either.sequenceAll([port, ok])).toEqualTypeOf<
+      Either<(string | HostError)[], [number, boolean]>
+    >()
+    expectTypeOf(Either.sequenceAll([port, ok, name])).toEqualTypeOf<
+      Either<(string | HostError)[], [number, boolean, string]>
+    >()
+  })
+
+  it('should give an array for an array, readonly or not', () => {
+    const items: Either<string, number>[] = []
+    expectTypeOf(Either.sequenceAll(items)).toEqualTypeOf<
+      Either<string[], number[]>
+    >()
+    const frozen: readonly Either<string, number>[] = []
+    expectTypeOf(Either.sequenceAll(frozen)).toEqualTypeOf<
+      Either<string[], number[]>
+    >()
+    const mixed: (Either<string, number> | Either<HostError, string>)[] = []
+    expectTypeOf(Either.sequenceAll(mixed)).toEqualTypeOf<
+      Either<(string | HostError)[], (number | string)[]>
+    >()
+  })
+
+  it('should infer an inline Left on its own, not from the parameter', () => {
+    expectTypeOf(
+      Either.sequenceAll([Either.left('e'), Either.right(1)])
+    ).toEqualTypeOf<Either<string[], [never, number]>>()
+  })
+
+  it('should give Either<never[], []> for an empty tuple', () => {
+    expectTypeOf(Either.sequenceAll([])).toEqualTypeOf<Either<never[], []>>()
+  })
+
+  it('should reject an array holding something other than an Either', () => {
+    // @ts-expect-error every item must be an Either
+    Either.sequenceAll([Except.ok(1)])
+  })
+})
+
 describe('Either.do with sequence', () => {
   class HostError extends Error {
     readonly kind = 'host'
@@ -248,5 +305,47 @@ describe('Either.do with sequence', () => {
       return pair[1]
     })
     expectTypeOf(result).toEqualTypeOf<Either<string | HostError, string>>()
+  })
+})
+
+describe('Either.sequenceAll with bimap', () => {
+  type FieldError = { field: string; message: string }
+  type MergedError = { messages: string[] }
+  type Form = { name: string; age: number; email: string }
+
+  it('types the tuple for build and the Left array for merge', () => {
+    const name = Either.right<string, FieldError>('Ada')
+    const age = Either.right<number, FieldError>(36)
+    const email = Either.right<string, FieldError>('ada@example.com')
+    const result = Either.sequenceAll([name, age, email]).bimap(
+      (errors): MergedError => {
+        expectTypeOf(errors).toEqualTypeOf<FieldError[]>()
+        return { messages: errors.map((e) => e.message) }
+      },
+      (fields): Form => {
+        expectTypeOf(fields).toEqualTypeOf<[string, number, string]>()
+        const [n, a, e] = fields
+        return { name: n, age: a, email: e }
+      }
+    )
+    expectTypeOf(result).toEqualTypeOf<Either<MergedError, Form>>()
+  })
+})
+
+describe('Either.do with sequenceAll', () => {
+  class HostError extends Error {
+    readonly kind = 'host'
+  }
+
+  it('binds the tuple and takes an array of the union of the Lefts', () => {
+    const parsePort = (s: string): Either<string, number> =>
+      Either.right(Number(s))
+    const checkHost = (h: string): Either<HostError, string> => Either.right(h)
+    const result = Either.do(function* () {
+      const pair = yield* Either.sequenceAll([parsePort('80'), checkHost('h')])
+      expectTypeOf(pair).toEqualTypeOf<[number, string]>()
+      return pair[1]
+    })
+    expectTypeOf(result).toEqualTypeOf<Either<(string | HostError)[], string>>()
   })
 })

@@ -277,9 +277,33 @@ const reads = IO.sequence([IO.from(() => 'a'), IO.from(() => 1)])
 reads.run() // ['a', 1]; nothing ran until here
 ```
 
-- **`Either` and `Except`** stop at the first failure, and `f` is not called for the items after it. `Either.sequence`'s Left is the union of the items' Left types.
+- **`Either` and `Except`** stop at the first failure, and `f` is not called for the items after it. `Either.sequence`'s Left is the union of the items' Left types. `Either.sequenceAll`, below, collects every failure instead.
 - **`IO` and `AsyncIO`** are lazy: nothing runs, and `f` is not called, until `run()`, and every `run()` runs every item again. The array is copied when the value is built.
 - **`sequence` keeps a tuple's shape:** `[Either<string, number>, Either<HostError, string>]` gives `Either<string | HostError, [number, string]>`. An array gives an array. The result is a new, mutable array.
+
+`Either.sequenceAll(items)` is `Either.sequence` for independent checks, such as the fields of a form, where the caller wants every failure at once. It collects every Left, in input order, and returns them as an array for you to combine (with `mapLeft` or `bimap`); when every item is Right it gives the same result as `sequence`. A tuple stays a tuple with no `as const`, the Left array's element is the union of the items' Left types, and it calls no caller code, so it never throws. It is Haskell's `sequenceA` over `Validation [e]` (the `validation` package); func-help has no `Validation` type.
+
+```ts
+import { Either } from '@b-jones-rfd/func-help'
+
+type FieldError = { field: string; message: string }
+
+const checkName = (s: string): Either<FieldError, string> =>
+  s ? Either.right(s) : Either.left({ field: 'name', message: 'is required' })
+const checkAge = (n: number): Either<FieldError, number> =>
+  n >= 0
+    ? Either.right(n)
+    : Either.left({ field: 'age', message: 'must not be negative' })
+
+const validate = (name: string, age: number) =>
+  Either.sequenceAll([checkName(name), checkAge(age)]).bimap(
+    (errors) => errors.map((e) => `${e.field} ${e.message}`).join('; '),
+    ([n, a]) => ({ name: n, age: a }) // n: string, a: number
+  )
+
+validate('Ada', 36) // Right({ name: 'Ada', age: 36 })
+validate('', -1) // Left('name is required; age must not be negative')
+```
 
 `AsyncIO.traverse` and `AsyncIO.sequence` run the items one after another: each starts only after the one before resolves, and the first rejection stops the rest. To run them at the same time, use `AsyncIO.mapConcurrently(items, f)` and `AsyncIO.concurrently(items)` (from Haskell's `async` package):
 
@@ -296,7 +320,7 @@ const [user, theme] = await AsyncIO.concurrently([loadUser, loadTheme]).run()
 - The first rejection in time rejects `run()`, as with `Promise.all`. The others keep running, because `AsyncIO` has no cancellation, and their rejections are observed, so none goes unhandled. A synchronous throw from `f` counts as that item's rejection.
 - Haskell's `concurrently` takes two actions and returns a pair; this one takes any number, typed per position.
 
-[`examples/many.ts`](examples/many.ts) runs each of these, and shows `traverse` taking the sum of the delays where `mapConcurrently` takes about the longest.
+[`examples/many.ts`](examples/many.ts) runs each of these, including a form validated with `Either.sequenceAll`, and shows `traverse` taking the sum of the delays where `mapConcurrently` takes about the longest.
 
 ### State
 
@@ -449,6 +473,7 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `Either.do`           | static method   | A `do` block over `Either`: `yield*` binds each `Right`, and the first `Left` stops it. The Left is the union of the yielded Lefts. Haskell's `do`. |
 | `Either.traverse`     | static method   | Apply `f` to each item and collect the Rights; the first Left stops it. Haskell's `traverse`.                                                       |
 | `Either.sequence`     | static method   | An array (or tuple) of Eithers as an Either of an array (or tuple); the first Left wins. Haskell's `sequence`.                                      |
+| `Either.sequenceAll`  | static method   | An array (or tuple) of Eithers as an Either of an array (or tuple); every Left is collected, in order. Haskell's `sequenceA` over `Validation`.     |
 | `isLeft`              | instance method | Type guard: narrows to the `Left` side.                                                                                                             |
 | `isRight`             | instance method | Type guard: narrows to the `Right` side.                                                                                                            |
 | `map`                 | instance method | Apply `f` to a `Right`; a `Left` passes through. Haskell's `fmap`.                                                                                  |

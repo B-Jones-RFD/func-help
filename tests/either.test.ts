@@ -618,6 +618,89 @@ describe('Either.sequence', () => {
   })
 })
 
+describe('Either.sequenceAll', () => {
+  type ListView = readonly ['left', string[]] | readonly ['right', number[]]
+  const viewList = (e: Either<string[], number[]>) =>
+    e.fold<ListView>(
+      (l) => ['left', l],
+      (r) => ['right', r]
+    )
+
+  it('gives Right([]) for an empty array', () => {
+    const items: Either<string, number>[] = []
+    expect(viewList(Either.sequenceAll(items))).toStrictEqual(['right', []])
+  })
+
+  it('collects the Rights in input order when every item is Right', () => {
+    const items: Either<string, number>[] = [
+      Either.right(3),
+      Either.right(1),
+      Either.right(2),
+    ]
+    expect(viewList(Either.sequenceAll(items))).toStrictEqual([
+      'right',
+      [3, 1, 2],
+    ])
+  })
+
+  it('collects every Left in input order, not only the first', () => {
+    const items: Either<string, number>[] = [
+      Either.right(1),
+      Either.left('a'),
+      Either.right(2),
+      Either.left('b'),
+    ]
+    expect(viewList(Either.sequenceAll(items))).toStrictEqual([
+      'left',
+      ['a', 'b'],
+    ])
+  })
+
+  it('gives every Left when every item is Left', () => {
+    const items: Either<string, number>[] = [
+      Either.left('a'),
+      Either.left('b'),
+      Either.left('c'),
+    ]
+    expect(viewList(Either.sequenceAll(items))).toStrictEqual([
+      'left',
+      ['a', 'b', 'c'],
+    ])
+  })
+
+  it('collects a tuple of mixed Rights into a tuple', () => {
+    const port: Either<string, number> = Either.right(8080)
+    const host: Either<string, string> = Either.right('localhost')
+    expect(
+      Either.sequenceAll([host, port]).fold<readonly unknown[]>(
+        (l) => ['left', l],
+        (r) => r
+      )
+    ).toStrictEqual(['localhost', 8080])
+  })
+
+  it('returns a new array, leaving the input untouched', () => {
+    const items: Either<string, number>[] = [Either.right(1), Either.right(2)]
+    const result = Either.sequenceAll(items).fold<number[]>(
+      () => [],
+      (r) => r
+    )
+    expect(result).not.toBe(items)
+    result.push(3)
+    expect(items).toHaveLength(2)
+    const failures: Either<string, number>[] = [Either.left('a')]
+    const lefts = Either.sequenceAll(failures).fold<string[]>(
+      (l) => l,
+      () => []
+    )
+    lefts.push('b')
+    expect(viewList(Either.sequenceAll(failures))).toStrictEqual([
+      'left',
+      ['a'],
+    ])
+  })
+})
+
 describe('Either many-values laws', () => {
   type ListView = readonly ['left', string] | readonly ['right', number[]]
   const viewList = (e: Either<string, number[]>) =>
@@ -655,6 +738,89 @@ describe('Either many-values laws', () => {
   })
 })
 
+describe('Either.sequenceAll properties', () => {
+  type ListView = readonly ['left', string[]] | readonly ['right', number[]]
+  const viewList = (e: Either<string[], number[]>) =>
+    e.fold<ListView>(
+      (l) => ['left', l],
+      (r) => ['right', r]
+    )
+  const countLefts = (xs: Either<string, number>[]) =>
+    xs.filter((x) =>
+      x.fold(
+        () => true,
+        () => false
+      )
+    ).length
+
+  it('sequenceAll(xs) is every Left in order, or else every Right in order', () => {
+    const reference = (xs: Either<string, number>[]): ListView => {
+      const lefts: string[] = []
+      const rights: number[] = []
+      for (const x of xs) {
+        x.fold(
+          (l) => lefts.push(l),
+          (r) => rights.push(r)
+        )
+      }
+      return lefts.length > 0 ? ['left', lefts] : ['right', rights]
+    }
+    fc.assert(
+      fc.property(fc.array(arbEither), (xs) => {
+        expect(viewList(Either.sequenceAll(xs))).toStrictEqual(reference(xs))
+      })
+    )
+  })
+
+  it('the Left holds exactly as many values as there are Lefts', () => {
+    fc.assert(
+      fc.property(fc.array(arbEither), (xs) => {
+        const lefts = countLefts(xs)
+        Either.sequenceAll(xs).fold(
+          (l) => expect(l).toHaveLength(lefts),
+          () => expect(lefts).toBe(0)
+        )
+      })
+    )
+  })
+
+  it('sequenceAll(xs) is sequence(xs) when every item is Right', () => {
+    fc.assert(
+      fc.property(fc.array(fc.integer()), (ns) => {
+        const xs = ns.map((n) => Either.right<number, string>(n))
+        expect(
+          Either.sequenceAll(xs).fold<unknown>(
+            (l) => ['left', l],
+            (r) => ['right', r]
+          )
+        ).toStrictEqual(
+          Either.sequence(xs).fold<unknown>(
+            (l) => ['left', l],
+            (r) => ['right', r]
+          )
+        )
+      })
+    )
+  })
+
+  it("sequenceAll's first Left is sequence's Left", () => {
+    fc.assert(
+      fc.property(fc.array(arbEither), (xs) => {
+        fc.pre(countLefts(xs) > 0)
+        const all = Either.sequenceAll(xs).fold<unknown>(
+          (l) => l[0],
+          () => 'right'
+        )
+        const first = Either.sequence(xs).fold<unknown>(
+          (l) => l,
+          () => 'right'
+        )
+        expect(all).toStrictEqual(first)
+      })
+    )
+  })
+})
+
 describe('Either.do with sequence', () => {
   class HostError extends Error {
     readonly kind = 'host'
@@ -686,5 +852,95 @@ describe('Either.do with sequence', () => {
         (a) => a
       )
     ).toBe('no host')
+  })
+})
+
+describe('Either.sequenceAll with bimap', () => {
+  type FieldError = { field: string; message: string }
+  type Form = { name: string; age: number; email: string }
+
+  const checkName = (s: string): Either<FieldError, string> =>
+    s.length > 0
+      ? Either.right(s)
+      : Either.left({ field: 'name', message: 'is required' })
+  const checkAge = (n: number): Either<FieldError, number> =>
+    Number.isInteger(n) && n >= 0
+      ? Either.right(n)
+      : Either.left({ field: 'age', message: 'must be a whole number' })
+  const checkEmail = (s: string): Either<FieldError, string> =>
+    s.includes('@')
+      ? Either.right(s)
+      : Either.left({ field: 'email', message: 'needs an @' })
+
+  const mergeErrors = (errors: FieldError[]) =>
+    errors.map((e) => `${e.field} ${e.message}`).join('; ')
+
+  const validate = (name: string, age: number, email: string) =>
+    Either.sequenceAll([
+      checkName(name),
+      checkAge(age),
+      checkEmail(email),
+    ]).bimap(mergeErrors, ([n, a, e]): Form => ({ name: n, age: a, email: e }))
+
+  it('builds the value when every field passes', () => {
+    expect(
+      validate('Ada', 36, 'ada@example.com').fold<unknown>(
+        (l) => ['left', l],
+        (r) => ['right', r]
+      )
+    ).toStrictEqual([
+      'right',
+      { name: 'Ada', age: 36, email: 'ada@example.com' },
+    ])
+  })
+
+  it('merges every failing field, in input order', () => {
+    expect(
+      validate('', 36, 'nope').fold<unknown>(
+        (l) => ['left', l],
+        (r) => ['right', r]
+      )
+    ).toStrictEqual(['left', 'name is required; email needs an @'])
+  })
+})
+
+describe('Either.do with sequenceAll', () => {
+  class HostError extends Error {
+    readonly kind = 'host'
+  }
+  const parsePort = (s: string): Either<string, number> =>
+    /^\d+$/.test(s) ? Either.right(Number(s)) : Either.left(`bad port '${s}'`)
+  const checkHost = (h: string): Either<HostError, string> =>
+    h.length > 0 ? Either.right(h) : Either.left(new HostError('no host'))
+
+  const after = vi.fn()
+  const address = (host: string, port: string) =>
+    Either.do(function* () {
+      const [p, h] = yield* Either.sequenceAll([
+        parsePort(port),
+        checkHost(host),
+      ])
+      after()
+      return `${h}:${p}`
+    })
+
+  it('binds the tuple of Right values', () => {
+    expect(
+      address('localhost', '80').fold(
+        () => 'left',
+        (a) => a
+      )
+    ).toBe('localhost:80')
+  })
+
+  it('stops the block with every Left in the tuple', () => {
+    after.mockClear()
+    expect(
+      address('', 'http').fold(
+        (es) => es.map((e) => (e instanceof HostError ? e.message : e)),
+        () => []
+      )
+    ).toStrictEqual(["bad port 'http'", 'no host'])
+    expect(after).not.toHaveBeenCalled()
   })
 })

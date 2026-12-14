@@ -1,7 +1,8 @@
 import { AsyncIO, Either, Except } from '@b-jones-rfd/func-help'
 
-// Combining many values into one: traverse and sequence for each type, and
-// mapConcurrently and concurrently to run async work at the same time.
+// Combining many values into one: traverse and sequence for each type,
+// Either.sequenceAll to collect every failure, and mapConcurrently and
+// concurrently to run async work at the same time.
 
 // Either.traverse: validate a list; the first bad entry stops it.
 
@@ -20,6 +21,40 @@ const describePorts = (ports: string[]): string =>
 
 console.log(describePorts(['80', '443', '8080']))
 console.log(describePorts(['80', 'http', 'x']))
+
+// Either.sequenceAll: validate a form's independent fields and report every
+// error, not only the first.
+
+type FieldError = { field: string; message: string }
+
+const checkName = (s: string): Either<FieldError, string> =>
+  s.trim()
+    ? Either.right(s.trim())
+    : Either.left({ field: 'name', message: 'is required' })
+const checkAge = (s: string): Either<FieldError, number> => {
+  const n = Number(s)
+  return Number.isInteger(n) && n >= 0
+    ? Either.right(n)
+    : Either.left({ field: 'age', message: `'${s}' is not an age` })
+}
+const checkEmail = (s: string): Either<FieldError, string> =>
+  s.includes('@')
+    ? Either.right(s)
+    : Either.left({ field: 'email', message: 'needs an @' })
+
+const submit = (name: string, age: string, email: string): string =>
+  Either.sequenceAll([checkName(name), checkAge(age), checkEmail(email)])
+    .bimap(
+      (errors) => errors.map((e) => `${e.field} ${e.message}`).join('; '),
+      ([n, a, e]) => ({ name: n, age: a, email: e }) // n: string, a: number, e: string
+    )
+    .fold(
+      (err) => `Errors: ${err}`,
+      (form) => `Saved ${form.name} (${form.age}), ${form.email}`
+    )
+
+console.log(submit('Ada', '36', 'ada@example.com'))
+console.log(submit('', '36', 'ada'))
 
 // Except.sequence: a tuple of differently typed results stays a tuple.
 

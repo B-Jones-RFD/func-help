@@ -475,6 +475,62 @@ export class Either<L, R> implements Monad<R> {
     >
   }
 
+  /**
+   * Like `sequence`, but collects every Left instead of stopping at the
+   * first: a Right holding every Right value in input order when all are
+   * Right, otherwise a Left holding every Left value in input order.
+   * An empty array gives `Right([])`. Nothing in it calls caller code, so it
+   * never throws.
+   *
+   * Use it for independent checks, such as the fields of a form, where the
+   * caller wants every failure at once; use `sequence` or `Either.do` when a
+   * later check depends on an earlier one.
+   *
+   * This is Haskell's `sequenceA` over `Validation [e]` (the `validation`
+   * package). func-help has no `Validation` type: the Lefts come back as an
+   * array, for the caller to combine (with `mapLeft` or `bimap`). A tuple
+   * gives a tuple: `[Either<string, number>, Either<HostError, string>]`
+   * gives `Either<(string | HostError)[], [number, string]>`, with no
+   * `as const`. An array gives an array, and the Left array's element is the
+   * union of the inputs' Lefts.
+   *
+   * @typeParam T - The array or tuple of Eithers.
+   * @param items - The Eithers, in order.
+   * @returns A Right holding the Right values in input order (a tuple for a
+   *   tuple), or a Left holding every Left value in input order.
+   * @example
+   * import { Either } from '@b-jones-rfd/func-help'
+   *
+   * const name = (s: string): Either<string, string> =>
+   *   s ? Either.right(s) : Either.left('name is required')
+   * const age = (n: number): Either<string, number> =>
+   *   n >= 0 ? Either.right(n) : Either.left('age must not be negative')
+   *
+   * Either.sequenceAll([name('Ada'), age(36)]).bimap(
+   *   (errors) => errors.join('; '),
+   *   ([n, a]) => ({ name: n, age: a })
+   * ) // Right({ name: 'Ada', age: 36 })
+   *
+   * Either.sequenceAll([name(''), age(-1)]) // Left(['name is required', 'age must not be negative'])
+   */
+  static sequenceAll<const T extends readonly unknown[]>(
+    items: Eithers<T>
+  ): Either<LeftOf<T[number]>[], { -readonly [K in keyof T]: RightOf<T[K]> }> {
+    const eithers = items as unknown as readonly Either<unknown, unknown>[]
+    const lefts: unknown[] = []
+    const rights: unknown[] = []
+    for (const m of eithers) {
+      if (m.tag === 'left') lefts.push(m.value)
+      else rights.push(m.value)
+    }
+    return (lefts.length > 0
+      ? Either.left(lefts)
+      : Either.right(rights)) as unknown as Either<
+      LeftOf<T[number]>[],
+      { -readonly [K in keyof T]: RightOf<T[K]> }
+    >
+  }
+
   /* -----------------------------------------------------------------------
    * Extractors
    * -------------------------------------------------------------------- */

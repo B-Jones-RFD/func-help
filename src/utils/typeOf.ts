@@ -1,7 +1,7 @@
 /**
  * Internal: type helpers that read the value types out of the package's
- * monads, for the tuple-aware `sequence` and `concurrently` signatures. Not
- * exported from the package.
+ * monads, for the tuple-aware `sequence`, `sequenceAll` and `concurrently`
+ * signatures. Not exported from the package.
  *
  * Each is a conditional on a naked type parameter, so it distributes over a
  * union: for an array of `Either<string, number> | Either<Error, string>`,
@@ -17,9 +17,9 @@ import type { Except } from '../monads/Except.js'
 import type { IO } from '../monads/IO.js'
 
 /**
- * The parameter type of `Either.sequence`: each element stays as it is when it
- * is an `Either`, and is otherwise required to be one (so a non-Either is a
- * type error at the call).
+ * The parameter type of `Either.sequence` and `Either.sequenceAll`: each
+ * element stays as it is when it is an `Either`, and is otherwise required to
+ * be one (so a non-Either is a type error at the call).
  *
  * The array isn't typed by a constraint such as `readonly Either<any, any>[]`,
  * because a constraint is the contextual type of each element: an inline

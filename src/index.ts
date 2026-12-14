@@ -4,9 +4,9 @@
  * generators (`Either.do`, `IO.do`, …, and `Do` for your own monads). The
  * types convert into one another (`Except.fromEither`, `AsyncIO.fromIO`,
  * `AsyncIO.fromExcept`), `attempt` turns a throw back into data, and many
- * values combine into one (`sequence`, `traverse`, `AsyncIO.mapConcurrently`,
- * `AsyncIO.concurrently`). Every export is listed here; anything not
- * re-exported is internal.
+ * values combine into one (`sequence`, `Either.sequenceAll`, `traverse`,
+ * `AsyncIO.mapConcurrently`, `AsyncIO.concurrently`). Every export is listed
+ * here; anything not re-exported is internal.
  *
  * @module
  */

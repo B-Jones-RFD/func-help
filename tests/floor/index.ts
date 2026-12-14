@@ -299,6 +299,31 @@ export const eitherSequence: Either<string | HostError, [number, string]> =
 const eitherList: Either<string, number>[] = [either, eitherLeft]
 export const eitherSequenceArray: Either<string, number[]> =
   Either.sequence(eitherList)
+const eitherSequenceAllInferred = Either.sequenceAll([
+  parsePort('80'),
+  lookupHost(80),
+])
+export const eitherSequenceAllIsExact: Equal<
+  typeof eitherSequenceAllInferred,
+  Either<(string | HostError)[], [number, string]>
+> = true
+const eitherSequenceAllConstInferred = Either.sequenceAll([
+  parsePort('80'),
+  lookupHost(80),
+] as const)
+export const eitherSequenceAllConstIsExact: Equal<
+  typeof eitherSequenceAllConstInferred,
+  Either<(string | HostError)[], [number, string]>
+> = true
+export const eitherSequenceAll: Either<
+  (string | HostError)[],
+  [number, string]
+> = eitherSequenceAllInferred
+const eitherSequenceAllArrayInferred = Either.sequenceAll(eitherList)
+export const eitherSequenceAllArrayIsExact: Equal<
+  typeof eitherSequenceAllArrayInferred,
+  Either<string[], number[]>
+> = true
 
 export const exceptTraverse: Except<number[]> = Except.traverse(
   [1, 2],
