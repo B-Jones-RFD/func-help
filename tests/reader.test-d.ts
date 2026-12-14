@@ -109,6 +109,77 @@ describe('Reader.local with a different outer environment', () => {
   })
 })
 
+describe('Reader.local inference', () => {
+  type View = { view: string }
+  type BaseEnv = { baseUrl: string; log: Logger }
+  type RequestEnv = BaseEnv & { requestId: string }
+
+  describe('when adding a field one use case needs', () => {
+    const shown = Reader.asks((env: Env & View) => `${env.baseUrl}/${env.view}`)
+
+    it('should infer R2 from the parameter annotation', () => {
+      const r = shown.local((env: Env) => ({ ...env, view: 'list' }))
+      expectTypeOf(r).toEqualTypeOf<Reader<Env, string>>()
+    })
+
+    it('should take R2 from an explicit type argument', () => {
+      const r = shown.local<Env>((env) => {
+        expectTypeOf(env).toEqualTypeOf<Env>()
+        return { ...env, view: 'list' }
+      })
+      expectTypeOf(r).toEqualTypeOf<Reader<Env, string>>()
+    })
+
+    it('should keep R when f is not annotated', () => {
+      const r = shown.local((env) => {
+        expectTypeOf(env).toEqualTypeOf<Env & View>()
+        return { ...env, view: 'list' }
+      })
+      expectTypeOf(r).toEqualTypeOf<Reader<Env & View, string>>()
+    })
+  })
+
+  describe('when adding a request id to a base environment', () => {
+    const handle = Reader.asks((env: RequestEnv) =>
+      env.log(`[${env.requestId}] ${env.baseUrl}`)
+    )
+
+    it('should infer R2 from the parameter annotation', () => {
+      const r = handle.local((env: BaseEnv) => ({ ...env, requestId: 'r-1' }))
+      expectTypeOf(r).toEqualTypeOf<Reader<BaseEnv, void>>()
+    })
+
+    it('should take R2 from an explicit type argument', () => {
+      const r = handle.local<BaseEnv>((env) => {
+        expectTypeOf(env).toEqualTypeOf<BaseEnv>()
+        return { ...env, requestId: 'r-1' }
+      })
+      expectTypeOf(r).toEqualTypeOf<Reader<BaseEnv, void>>()
+    })
+
+    it('should keep R when f is not annotated', () => {
+      const r = handle.local((env) => {
+        expectTypeOf(env).toEqualTypeOf<RequestEnv>()
+        return { ...env, requestId: 'r-1' }
+      })
+      expectTypeOf(r).toEqualTypeOf<Reader<RequestEnv, void>>()
+    })
+
+    it('should fit where only the base environment is supplied', () => {
+      const forBase: Reader<BaseEnv, void> = handle.local((env: BaseEnv) => ({
+        ...env,
+        requestId: 'r-1',
+      }))
+      expectTypeOf(forBase.run).parameter(0).toEqualTypeOf<BaseEnv>()
+    })
+
+    it('should reject an f that returns the base environment unchanged', () => {
+      // @ts-expect-error BaseEnv has no requestId
+      handle.local((env: BaseEnv) => env)
+    })
+  })
+})
+
 describe('Reader.do', () => {
   const logIt = (msg: string) =>
     Reader.asks((env: { log: Logger }) => env.log(msg))

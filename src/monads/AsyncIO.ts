@@ -100,6 +100,10 @@ export class AsyncIO<A> implements Monad<A> {
    * Named `of` rather than Haskell's `pure` / `return`, to match the other
    * monads in this package.
    *
+   * If `value` is a promise, it is awaited, so `run()` resolves to what the
+   * promise resolves to, but the type still says `AsyncIO<Promise<…>>`. Use
+   * `AsyncIO.from` for a promise.
+   *
    * @param value - The value the effect resolves to.
    * @returns An `AsyncIO` whose `run()` resolves to `value`.
    * @typeParam A - The type of `value`.
@@ -165,7 +169,8 @@ export class AsyncIO<A> implements Monad<A> {
    * rejects with its `Error` itself.
    *
    * Nothing in it calls caller code, so it never throws. If the ok value is a
-   * promise, it is awaited, as `AsyncIO.of` awaits one.
+   * promise, it is awaited, as `AsyncIO.of` awaits one, but the type still
+   * says `AsyncIO<Promise<…>>`; use `AsyncIO.from` for a promise.
    *
    * This is Haskell's `liftEither` (MonadError), named after the package's
    * `from*` constructors. There is no `fromEither`, because a Left need not
@@ -331,6 +336,8 @@ export class AsyncIO<A> implements Monad<A> {
    * Transform the resolved value with a plain function.
    *
    * If `f` throws, the promise returned by `run()` rejects with that error.
+   * If `f` returns a promise, it is awaited, but the type still says
+   * `AsyncIO<Promise<B>>`; use `bind` with `AsyncIO.from` for an async step.
    *
    * @param f - The function to apply to the resolved value.
    * @returns An `AsyncIO` that resolves to `f` of this one's value.

@@ -47,3 +47,20 @@ const staging = Reader.do(function* () {
   return `${first} then ${second}`
 })
 console.log(staging.run(production))
+
+// local with a different outer environment: a handler that needs a request
+// id runs with the base environment, the id added for one request only.
+// Annotating f's parameter is what turns the Reader<RequestEnv, …> into a
+// Reader<Env, …>.
+
+type RequestEnv = Env & { requestId: string }
+
+const handle = Reader.asks((env: RequestEnv) =>
+  env.log(`[${env.requestId}] GET ${env.baseUrl}/users`)
+)
+
+const forRequest = (requestId: string) =>
+  handle.local((env: Env) => ({ ...env, requestId })) // Reader<Env, void>
+
+forRequest('r-1').run(production)
+forRequest('r-2').run(production)

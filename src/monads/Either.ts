@@ -639,7 +639,8 @@ export class Either<L, R> implements Monad<R> {
    *
    * This is Haskell's `fromRight`, but it takes a function of the Left rather
    * than a plain default, so the fallback can use the error and is only
-   * computed for a Left.
+   * computed for a Left. For a constant default, write `() => value`:
+   * `getOrElse(0)` does not compile.
    *
    * @param fallback - Builds the value to return for a Left, given the Left.
    * @returns The Right value, or `fallback(left)`.
@@ -647,6 +648,7 @@ export class Either<L, R> implements Monad<R> {
    * import { Either } from '@b-jones-rfd/func-help'
    *
    * Either.right<number, string>(3).getOrElse(() => 0) // 3
+   * Either.left<string, number>('bad').getOrElse(() => 0) // 0
    * Either.left<string, number>('bad').getOrElse((e) => e.length) // 3
    */
   getOrElse(fallback: (l: L) => R): R {

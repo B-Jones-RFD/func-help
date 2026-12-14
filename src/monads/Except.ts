@@ -561,6 +561,11 @@ export class Except<A> implements Monad<A> {
    * computation failed.
    * If `fallback` throws, the error propagates from this call.
    *
+   * This is Haskell's `fromRight`, but it takes a function of the error
+   * rather than a plain default, so the fallback can use the error and is
+   * only computed on failure. For a constant default, write `() => value`:
+   * `getOrElse(0)` does not compile.
+   *
    * @param fallback - Builds the value to return from the error.
    * @returns The ok value, or what `fallback` returns.
    * @example

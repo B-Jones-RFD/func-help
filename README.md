@@ -160,7 +160,7 @@ const reason: Either<string, number> = Except.failed<number>(new Error('bad'))
   .mapLeft((e) => e.message)
 ```
 
-**Where a throw surfaces:** the same as `Either`. A function you pass to `map`, `bind`, `tap`, `mapError`, `catchError`, `fold`, `match`, `getOrElse` or `fromNullable` that throws propagates from that call and is not captured as a failure. Only `tryCatch` captures throws, and only from `effect`. A function you pass to `Except.traverse` that throws propagates from that call too.
+**Where a throw surfaces:** the same as `Either`. A function you pass to `map`, `bind`, `tap`, `mapError`, `catchError`, `fold`, `match`, `getOrElse` or `fromNullable` that throws propagates from that call and is not captured as a failure. Only `tryCatch` captures throws, and only from `effect`; without `onError`, a thrown value that is not an `Error` becomes `new Error(String(value), { cause: value })`, or an `Error` with the message `'Non-Error value thrown'` and the same `cause` when `String(value)` itself throws. A function you pass to `Except.traverse` that throws propagates from that call too.
 
 ### IO
 
@@ -207,7 +207,7 @@ const commit = (ok: boolean): IO<number> =>
 commit(false).attempt().run() // a failed Except holding the 'rolled back' Error
 ```
 
-**Where a throw surfaces:** a throw in the effect or in a function you pass to `map`, `bind` or `tap` is thrown from `run()`, not from the call that built the `IO`. `IO.failed`, and `IO.fromExcept` of a failure, throw the `Error` itself from `run()`, on every run. After `attempt()`, a throw anywhere earlier in the chain becomes a failed `Except` instead, and a non-`Error` is wrapped as `Except.tryCatch` wraps it. A function chained after `attempt()` throws from `run()` as usual, and a promise an `IO` returns is not awaited, so its rejection is not captured; use `AsyncIO` for that. For `IO.traverse` and `IO.sequence`, a throw from `f` or from an item is thrown from `run()`, and the items after it don't run.
+**Where a throw surfaces:** a throw in the effect or in a function you pass to `map`, `bind` or `tap` is thrown from `run()`, not from the call that built the `IO`. `IO.failed`, and `IO.fromExcept` of a failure, throw the `Error` itself from `run()`, on every run. After `attempt()`, a throw anywhere earlier in the chain becomes a failed `Except` instead, and a thrown value that is not an `Error` becomes `new Error(String(value), { cause: value })`, or an `Error` with the message `'Non-Error value thrown'` and the same `cause` when `String(value)` itself throws. A function chained after `attempt()` throws from `run()` as usual, and a promise an `IO` returns is not awaited, so its rejection is not captured; use `AsyncIO` for that. For `IO.traverse` and `IO.sequence`, a throw from `f` or from an item is thrown from `run()`, and the items after it don't run.
 
 ### AsyncIO
 
@@ -250,7 +250,22 @@ result.fold(
 ) // 'failed: offline'
 ```
 
-**Where a throw surfaces:** `AsyncIO.failed` rejects with its `Error` itself. Every error, including a synchronous throw from the `from` effect, a throw from an IO lifted with `fromIO`, and a throw in a function you pass to `map`, `bind` or `tap`, rejects the promise `run()` returns. `run()` never throws. After `attempt()`, every such error becomes a failed `Except` instead (a non-`Error` is wrapped as `Except.tryCatch` wraps it), and a function chained after `attempt()` rejects as usual. For the many-value statics, a throw from `f` or a rejected item rejects `run()`: `traverse` and `sequence` don't start the items after it, and `mapConcurrently` and `concurrently` reject with the first rejection in time while the rest keep running.
+To keep the whole pipeline in one chain with one `await`, convert the `Except` with `map` before `run()`, rather than awaiting `attempt().run()` halfway and converting afterwards:
+
+```ts
+import { AsyncIO, type Either } from '@b-jones-rfd/func-help'
+
+const fetchUser = AsyncIO.from((): Promise<string> =>
+  Promise.reject(new Error('offline'))
+)
+
+const user: Either<string, string> = await fetchUser
+  .attempt()
+  .map((result) => result.toEither().mapLeft((e) => e.message))
+  .run() // Left('offline')
+```
+
+**Where a throw surfaces:** `AsyncIO.failed` rejects with its `Error` itself. Every error, including a synchronous throw from the `from` effect, a throw from an IO lifted with `fromIO`, and a throw in a function you pass to `map`, `bind` or `tap`, rejects the promise `run()` returns. `run()` never throws. After `attempt()`, every such error becomes a failed `Except` instead (a value that is not an `Error` becomes `new Error(String(value), { cause: value })`, or an `Error` with the message `'Non-Error value thrown'` and the same `cause` when `String(value)` itself throws), and a function chained after `attempt()` rejects as usual. For the many-value statics, a throw from `f` or a rejected item rejects `run()`: `traverse` and `sequence` don't start the items after it, and `mapConcurrently` and `concurrently` reject with the first rejection in time while the rest keep running.
 
 ### Moving between types
 
@@ -262,9 +277,9 @@ The types convert into one another along one route, from synchronous and pure to
 - **`Except` to `AsyncIO`:** `AsyncIO.fromExcept`; a failure rejects with its `Error`.
 - **Back to data:** `attempt()` on an `IO` or `AsyncIO` turns a throw or rejection into a failed `Except`.
 
-There is no `AsyncIO.fromEither`, because a `Left` need not be an `Error`, and a promise rejected with something else loses its stack. Go through `Except`. A promise value lifted with `fromIO` or `fromExcept` is awaited, as `AsyncIO.of` awaits one, but the type still says `AsyncIO<Promise<…>>`; lift an `IO<Promise<A>>` with `AsyncIO.from(() => io.run())`.
+There is no `AsyncIO.fromEither`, because a `Left` need not be an `Error`, and a promise rejected with something else loses its stack. Go through `Except`. A promise value given to `AsyncIO.of`, lifted with `fromIO` or `fromExcept`, or returned from a `map` function is awaited, but the type still says `AsyncIO<Promise<…>>`; lift an `IO<Promise<A>>` with `AsyncIO.from(() => io.run())`, and write an async step as `bind((a) => AsyncIO.from(() => …))`.
 
-[`examples/pipeline.ts`](examples/pipeline.ts) runs a pipeline through all four: an `IO` reads a setting, an `Either` parses it, `Except` carries the error into `AsyncIO`, and `attempt` folds the outcome into a message.
+[`examples/pipeline.ts`](examples/pipeline.ts) runs a pipeline through all four: an `IO` reads a setting, an `Either` parses it, `Except` carries the error into `AsyncIO`, and `attempt` folds the outcome into a message. `connectResult` runs the same pipeline to an `Either`, mapped before `run()`, in one chain.
 
 ### Combining many values
 
@@ -410,9 +425,28 @@ program.run({ baseUrl: 'https://api.test', log: console.log })
 
 - **A reader over part of the environment fits where the whole is supplied.** `Reader` is contravariant in `R`, so a `Reader<{ log: Logger }, void>` can be used as a `Reader<Env, void>`, in a `bind` or a `do` block.
 - **`Reader.do` takes the most specific environment it yields.** Naming the whole `Env` once, for example with `Reader.ask<Env>()`, types the block. A block that yields only readers over separate parts (`{ log }` and `{ baseUrl }`) needs the environment named: `Reader.do<Env, A>(…)`.
-- **`local(f)` changes the environment for one reader only;** a later step in the same chain sees the original. Nested calls apply the outer `f` first. `f` may also take a different outer environment, as Haskell's `withReader` does.
+- **`local(f)` changes the environment for one reader only;** a later step in the same chain sees the original. Nested calls apply the outer `f` first. `f` may also take a different outer environment, as Haskell's `withReader` does. To change the environment type, annotate `f`'s parameter or pass the type argument (`local<BaseEnv>(…)`): with neither, `f` takes the reader's own environment.
 
-[`examples/reader.ts`](examples/reader.ts) runs one program against two environments.
+A per-request environment is the common case: a handler that needs a request id is turned into one that runs with the base environment, with the id added for that request only.
+
+```ts
+import { Reader } from '@b-jones-rfd/func-help'
+
+type BaseEnv = { baseUrl: string; log: (msg: string) => void }
+type RequestEnv = BaseEnv & { requestId: string }
+
+const handle = Reader.asks((env: RequestEnv) =>
+  env.log(`[${env.requestId}] GET ${env.baseUrl}/users`)
+)
+
+const forRequest = (requestId: string) =>
+  handle.local((env: BaseEnv) => ({ ...env, requestId })) // Reader<BaseEnv, void>
+
+const base: BaseEnv = { baseUrl: 'https://api.test', log: console.log }
+forRequest('r-1').run(base) // logs '[r-1] GET https://api.test/users'
+```
+
+[`examples/reader.ts`](examples/reader.ts) runs one program against two environments, and a handler once per request.
 
 **Where a throw surfaces:** a throw in a function you pass to `map`, `bind`, `asks` or `local`, or in a `Reader.do` block, is thrown from `run()`, not from the call that built the `Reader`.
 
@@ -524,7 +558,7 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `bind`                | instance method | Chain a step that returns an `Either`; a `Left` short-circuits. Haskell's `>>=`.                                                                    |
 | `fold`                | instance method | Collapse to one value with `onLeft` or `onRight`. Haskell's `either`.                                                                               |
 | `match`               | instance method | Collapse to one value with handlers `{ left, right }`.                                                                                              |
-| `getOrElse`           | instance method | The `Right` value, or `fallback(left)`. Haskell's `fromRight`, with a function.                                                                     |
+| `getOrElse`           | instance method | The `Right` value, or `fallback(left)`. Haskell's `fromRight`, with a function: write `() => value` for a constant.                                 |
 | `swap`                | instance method | Exchange `Left` and `Right`.                                                                                                                        |
 | `tap`                 | instance method | Run a side effect with a `Right`, keeping the `Either`.                                                                                             |
 | `mapLeft`             | instance method | Apply `f` to a `Left`; a `Right` passes through. Haskell's `first` (Data.Bifunctor).                                                                |
@@ -534,33 +568,33 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 
 ### Except
 
-| Export                | Kind            | Summary                                                                                                  |
-| --------------------- | --------------- | -------------------------------------------------------------------------------------------------------- |
-| `Except`              | class           | A failure holding an `Error`, or a success holding an `A`. Like mtl's `Except`, with `Error` fixed.      |
-| `Except.failed`       | static method   | Construct a failure. Haskell's `throwError`.                                                             |
-| `Except.ok`           | static method   | Construct a success.                                                                                     |
-| `Except.of`           | static method   | Lift a value into a success. Haskell's `pure`.                                                           |
-| `Except.fromNullable` | static method   | `null` or `undefined` becomes a failure from `onNull()`; anything else is a success.                     |
-| `Except.tryCatch`     | static method   | Run `effect`: its result is a success, a throw is a failure (non-`Error` throws are wrapped).            |
-| `Except.fromEither`   | static method   | An `Either<Error, A>` as an `Except`. Haskell's `except`.                                                |
-| `Except.do`           | static method   | A `do` block over `Except`: `yield*` binds each success, and the first failure stops it. Haskell's `do`. |
-| `Except.traverse`     | static method   | Apply `f` to each item and collect the values; the first failure stops it. Haskell's `traverse`.         |
-| `Except.sequence`     | static method   | An array (or tuple) of `Except`s as an `Except` of an array (or tuple). Haskell's `sequence`.            |
-| `Except.join`         | static method   | Flatten an `Except` holding an `Except`; the outer failure wins. Haskell's `join`.                       |
-| `isError`             | instance method | `true` for a failure.                                                                                    |
-| `isOk`                | instance method | `true` for a success.                                                                                    |
-| `map`                 | instance method | Apply `f` to a success; a failure passes through. Haskell's `fmap`.                                      |
-| `as`                  | instance method | Replace the success value; a failure passes through. Haskell's `<$`.                                     |
-| `asUnit`              | instance method | Replace the success value with `Unit`. Haskell's `void`.                                                 |
-| `bind`                | instance method | Chain a step that returns an `Except`; a failure short-circuits. Haskell's `>>=`.                        |
-| `fold`                | instance method | Collapse to one value with `onError` or `onSuccess`.                                                     |
-| `match`               | instance method | Collapse to one value with handlers `{ failed, ok }`.                                                    |
-| `getOrElse`           | instance method | The success value, or `fallback(error)`.                                                                 |
-| `tap`                 | instance method | Run a side effect with a success, keeping the `Except`.                                                  |
-| `mapError`            | instance method | Apply `f` (`Error` to `Error`) to a failure; a success passes through. Haskell's `withExcept`.           |
-| `catchError`          | instance method | Recover from a failure with a handler that returns an `Except` of the same type. Haskell's `catchError`. |
-| `toEither`            | instance method | This `Except` as an `Either<Error, A>`. Haskell's `runExcept`.                                           |
-| `[Symbol.iterator]`   | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.                       |
+| Export                | Kind            | Summary                                                                                                                     |
+| --------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `Except`              | class           | A failure holding an `Error`, or a success holding an `A`. Like mtl's `Except`, with `Error` fixed.                         |
+| `Except.failed`       | static method   | Construct a failure. Haskell's `throwError`.                                                                                |
+| `Except.ok`           | static method   | Construct a success.                                                                                                        |
+| `Except.of`           | static method   | Lift a value into a success. Haskell's `pure`.                                                                              |
+| `Except.fromNullable` | static method   | `null` or `undefined` becomes a failure from `onNull()`; anything else is a success.                                        |
+| `Except.tryCatch`     | static method   | Run `effect`: its result is a success, a throw is a failure (non-`Error` throws are wrapped, with the original as `cause`). |
+| `Except.fromEither`   | static method   | An `Either<Error, A>` as an `Except`. Haskell's `except`.                                                                   |
+| `Except.do`           | static method   | A `do` block over `Except`: `yield*` binds each success, and the first failure stops it. Haskell's `do`.                    |
+| `Except.traverse`     | static method   | Apply `f` to each item and collect the values; the first failure stops it. Haskell's `traverse`.                            |
+| `Except.sequence`     | static method   | An array (or tuple) of `Except`s as an `Except` of an array (or tuple). Haskell's `sequence`.                               |
+| `Except.join`         | static method   | Flatten an `Except` holding an `Except`; the outer failure wins. Haskell's `join`.                                          |
+| `isError`             | instance method | `true` for a failure.                                                                                                       |
+| `isOk`                | instance method | `true` for a success.                                                                                                       |
+| `map`                 | instance method | Apply `f` to a success; a failure passes through. Haskell's `fmap`.                                                         |
+| `as`                  | instance method | Replace the success value; a failure passes through. Haskell's `<$`.                                                        |
+| `asUnit`              | instance method | Replace the success value with `Unit`. Haskell's `void`.                                                                    |
+| `bind`                | instance method | Chain a step that returns an `Except`; a failure short-circuits. Haskell's `>>=`.                                           |
+| `fold`                | instance method | Collapse to one value with `onError` or `onSuccess`.                                                                        |
+| `match`               | instance method | Collapse to one value with handlers `{ failed, ok }`.                                                                       |
+| `getOrElse`           | instance method | The success value, or `fallback(error)`. Haskell's `fromRight`, with a function: write `() => value` for a constant.        |
+| `tap`                 | instance method | Run a side effect with a success, keeping the `Except`.                                                                     |
+| `mapError`            | instance method | Apply `f` (`Error` to `Error`) to a failure; a success passes through. Haskell's `withExcept`.                              |
+| `catchError`          | instance method | Recover from a failure with a handler that returns an `Except` of the same type. Haskell's `catchError`.                    |
+| `toEither`            | instance method | This `Except` as an `Either<Error, A>`. Haskell's `runExcept`.                                                              |
+| `[Symbol.iterator]`   | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.                                          |
 
 ### IO
 
