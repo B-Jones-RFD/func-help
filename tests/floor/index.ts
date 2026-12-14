@@ -408,3 +408,6 @@ export const readerNarrowValue: Reader<FloorEnv, 'a'> = Reader.of<
 // @ts-expect-error a Reader<FloorEnv, …> needs more than { log } supplies
 export const readerWidenEnv: Reader<{ log: (msg: string) => void }, FloorEnv> =
   Reader.ask<FloorEnv>()
+export const asyncIOWiden: AsyncIO<string> = AsyncIO.of<'a'>('a')
+// @ts-expect-error an AsyncIO<string> may resolve to something other than 'a'
+export const asyncIONarrow: AsyncIO<'a'> = AsyncIO.of<string>('a')

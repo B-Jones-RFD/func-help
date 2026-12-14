@@ -12,6 +12,49 @@ import { Except } from './Except.js'
 import type { IO } from './IO.js'
 import type { ValueOf } from '../utils/typeOf.js'
 
+// The kinds of step an AsyncIO is built from. `run` walks them in a loop, so
+// a chain of any depth starts without one stack frame per step, and then
+// builds the same promise chain 0.7.1 built, so callbacks run at the same
+// points. Every kind from MAP up holds its source AsyncIO in `a`, which is how
+// the loop finds the first step of a chain.
+/** `a` is the value. */
+const PURE = 0
+/** `a` is the effect, which returns a promise. */
+const ASYNC = 1
+/**
+ * `a` is a function that gives the AsyncIO to run, called as the loop reaches
+ * it, with nothing awaited first.
+ */
+const DEFER = 2
+/** `a` is the source AsyncIO, `b` the function applied to its value. */
+const MAP = 3
+/** `a` is the source AsyncIO, `b` the function that gives the next AsyncIO. */
+const BIND = 4
+/** `a` is the source AsyncIO, whose rejections this step captures. */
+const ATTEMPT = 5
+/**
+ * `a` is the source AsyncIO, `b` a function that takes the promise of its
+ * value and gives the promise of this step's value.
+ */
+const THEN = 6
+
+// How many runs may be nested on the stack at once: a run started inside
+// another run's effect, as mapConcurrently starts its items. Past this a run
+// starts one microtask later, on a fresh stack. 256 keeps 0.7.1's timing for
+// every nesting depth that 0.7.1 itself handled safely (it overflowed at
+// about 1,000 levels on a small stack), while keeping the stack far from
+// overflow in any engine.
+const NEST_LIMIT = 256
+let nesting = 0
+
+// The kind check for a bind step's result and for each traverse item.
+const checked = (next: unknown): AsyncIO<unknown> => {
+  if (!(next instanceof AsyncIO)) {
+    throw new TypeError('AsyncIO#bind: f must return an AsyncIO')
+  }
+  return next as AsyncIO<unknown>
+}
+
 /**
  * A lazy, composable description of an async side effect that runs only when
  * `run()` is called.
@@ -41,7 +84,11 @@ import type { ValueOf } from '../utils/typeOf.js'
  * const greeting: string = await greet.run() // logs and returns 'Hello, Ada'
  */
 export class AsyncIO<A> implements Monad<A> {
-  private constructor(private readonly effect: () => Promise<A>) {}
+  private constructor(
+    private readonly tag: number,
+    private readonly a: unknown,
+    private readonly b?: unknown
+  ) {}
 
   /* -----------------------------------------------------------------------
    * Static constructors
@@ -63,7 +110,7 @@ export class AsyncIO<A> implements Monad<A> {
    * const n: number = await answer.run() // 42
    */
   static of<A>(value: A): AsyncIO<A> {
-    return new AsyncIO(() => Promise.resolve(value))
+    return new AsyncIO<A>(PURE, value)
   }
 
   /**
@@ -85,7 +132,7 @@ export class AsyncIO<A> implements Monad<A> {
    * const ms: number = await now.run()
    */
   static from<A>(effect: () => Promise<A>): AsyncIO<A> {
-    return new AsyncIO(effect)
+    return new AsyncIO<A>(ASYNC, effect)
   }
 
   /**
@@ -110,7 +157,7 @@ export class AsyncIO<A> implements Monad<A> {
    * const n: number = await AsyncIO.fromIO(port).run() // 8080
    */
   static fromIO<A>(io: IO<A>): AsyncIO<A> {
-    return new AsyncIO(() => Promise.resolve(io.run()))
+    return new AsyncIO<A>(ASYNC, () => Promise.resolve(io.run()))
   }
 
   /**
@@ -137,7 +184,7 @@ export class AsyncIO<A> implements Monad<A> {
    * // AsyncIO.fromExcept(Except.failed(new Error('bad'))).run() rejects with that Error
    */
   static fromExcept<A>(except: Except<A>): AsyncIO<A> {
-    return new AsyncIO(() =>
+    return new AsyncIO<A>(ASYNC, () =>
       except.fold<Promise<A>>(
         (e) => Promise.reject(e),
         (a) => Promise.resolve(a)
@@ -154,20 +201,101 @@ export class AsyncIO<A> implements Monad<A> {
    * result.
    *
    * Any error, including one the effect throws before returning a promise,
-   * rejects the returned promise.
+   * rejects the returned promise; `run()` itself never throws. The first
+   * effect starts before `run()` returns, and a chain of any depth runs
+   * without growing the stack.
+   *
+   * A run nested more than 255 levels deep (an `AsyncIO` run inside a
+   * `mapConcurrently` item, inside another, and so on) starts a microtask
+   * later instead of at once, so deep recursion through `mapConcurrently`
+   * can't overflow the stack.
    *
    * @returns A promise of the effect's result.
+   * @throws TypeError Never thrown: the returned promise rejects with it when a
+   *   `bind` step returns a monad of another kind instead of an `AsyncIO`, or
+   *   when a `traverse` or `sequence` item is one. The types rule this out;
+   *   only an untyped `Do.run`/`Do.with` or a cast can reach it.
    * @example
    * import { AsyncIO } from '@b-jones-rfd/func-help'
    *
    * const value: string = await AsyncIO.of('done').run() // 'done'
    */
   run(): Promise<A> {
+    // Past the limit, start on a fresh stack rather than nest another run.
+    if (nesting >= NEST_LIMIT) return Promise.resolve().then(() => this.run())
+    nesting++
     try {
-      return this.effect()
-    } catch (e) {
-      return Promise.reject(e)
+      return this.start()
+    } finally {
+      nesting--
     }
+  }
+
+  // Descends to the first step without recursion, calls its effect, then
+  // builds the promise chain for the steps above it, as 0.7.1's nested
+  // effect() calls did. A long .then chain doesn't grow the stack.
+  private start(): Promise<A> {
+    const continuations: AsyncIO<unknown>[] = []
+    let current: AsyncIO<unknown> = this
+    let p: Promise<unknown> | undefined
+    try {
+      // Descend, saving each step that follows the first, and calling each
+      // deferred step's function on the way.
+      for (;;) {
+        while (current.tag >= MAP) {
+          continuations.push(current)
+          current = current.a as AsyncIO<unknown>
+        }
+        if (current.tag !== DEFER) break
+        // 0.7.1's traverse was an async function: a throw here rejected its
+        // promise, and every step above still saw the rejection.
+        try {
+          current = checked((current.a as () => unknown)())
+        } catch (e) {
+          p = Promise.reject(e)
+          break
+        }
+      }
+      if (p === undefined) {
+        if (current.tag === PURE) {
+          p = Promise.resolve(current.a)
+        } else {
+          // Keep the effect's own promise, a subclass included, as 0.7.1 did;
+          // Promise.resolve would wrap a subclass and add two microtasks.
+          const own = (current.a as () => unknown)()
+          p = own instanceof Promise ? own : Promise.resolve(own)
+        }
+      }
+    } catch (e) {
+      // A synchronous throw from the effect: in 0.7.1 it went straight up to
+      // the nearest run(), attempt's or a traverse item's, so no step in
+      // between saw it.
+      while (continuations.length > 0) {
+        const tag = (
+          continuations[continuations.length - 1] as AsyncIO<unknown>
+        ).tag
+        if (tag === ATTEMPT || tag === THEN) break
+        continuations.pop()
+      }
+      p = Promise.reject(e)
+    }
+    for (let i = continuations.length - 1; i >= 0; i--) {
+      const step = continuations[i] as AsyncIO<unknown>
+      const f = step.b as (a: unknown) => unknown
+      if (step.tag === MAP) {
+        p = p.then(f)
+      } else if (step.tag === BIND) {
+        p = p.then((a) => checked(f(a)).run())
+      } else if (step.tag === ATTEMPT) {
+        p = p.then(
+          (a) => Except.ok(a),
+          (e: unknown) => Except.failed(toError(e))
+        )
+      } else {
+        p = (step.b as (q: Promise<unknown>) => Promise<unknown>)(p)
+      }
+    }
+    return p as Promise<A>
   }
 
   /**
@@ -185,7 +313,7 @@ export class AsyncIO<A> implements Monad<A> {
    * const n: number = await length.run() // 5
    */
   map<B>(f: (a: A) => B): AsyncIO<B> {
-    return new AsyncIO(() => this.effect().then(f))
+    return new AsyncIO<B>(MAP, this, f)
   }
 
   /**
@@ -208,7 +336,7 @@ export class AsyncIO<A> implements Monad<A> {
    * const user = await userId.bind(loadUser).run() // { id: 7, name: 'Ada' }
    */
   bind<B>(f: (a: A) => AsyncIO<B>): AsyncIO<B> {
-    return new AsyncIO(() => this.effect().then((a) => f(a).run()))
+    return new AsyncIO<B>(BIND, this, f)
   }
 
   /**
@@ -226,12 +354,10 @@ export class AsyncIO<A> implements Monad<A> {
    * const s: string = await logged.run() // logs 'ready', returns 'ready'
    */
   tap(sideEffect: (a: A) => void): AsyncIO<A> {
-    return new AsyncIO(() =>
-      this.effect().then((a) => {
-        sideEffect(a)
-        return a
-      })
-    )
+    return this.map((a) => {
+      sideEffect(a)
+      return a
+    })
   }
 
   /**
@@ -263,12 +389,7 @@ export class AsyncIO<A> implements Monad<A> {
    * ) // 'failed: offline'
    */
   attempt(): AsyncIO<Except<A>> {
-    return new AsyncIO(() =>
-      this.run().then(
-        (a) => Except.ok(a),
-        (e: unknown) => Except.failed<A>(toError(e))
-      )
-    )
+    return new AsyncIO<Except<A>>(ATTEMPT, this)
   }
 
   /* -----------------------------------------------------------------------
@@ -309,12 +430,22 @@ export class AsyncIO<A> implements Monad<A> {
     f: (item: T, index: number) => AsyncIO<A>
   ): AsyncIO<A[]> {
     const copy = Array.from(items)
-    return new AsyncIO(async () => {
-      const values: A[] = []
-      for (let i = 0; i < copy.length; i++) {
-        values.push(await f(copy[i] as T, i).run())
-      }
-      return values
+    // The first item is descended into by the same loop, so it starts before
+    // run() returns and recursion through traverse doesn't nest runs. The
+    // rest run as 0.7.1's async function ran them, one after another.
+    return new AsyncIO<A[]>(DEFER, () => {
+      if (copy.length === 0) return new AsyncIO<A[]>(ASYNC, async () => [])
+      return new AsyncIO<A[]>(
+        THEN,
+        checked(f(copy[0] as T, 0)),
+        async (first: Promise<A>) => {
+          const values: A[] = [await first]
+          for (let i = 1; i < copy.length; i++) {
+            values.push(await (checked(f(copy[i] as T, i)) as AsyncIO<A>).run())
+          }
+          return values
+        }
+      )
     })
   }
 
@@ -360,7 +491,9 @@ export class AsyncIO<A> implements Monad<A> {
    * input order (not the order they finish). An empty array gives `[]`.
    *
    * Every item starts at once; there is no limit on how many run together.
-   * The first rejection in time rejects the promise `run()` returns, as with
+   * An item nested more than 255 runs deep (inside another `mapConcurrently`
+   * item, and so on) starts a microtask later instead, as `run` says. The
+   * first rejection in time rejects the promise `run()` returns, as with
    * `Promise.all`. The other items keep running, because `AsyncIO` has no
    * cancellation, and their rejections are observed, so none goes unhandled.
    * A synchronous throw from `f` counts as that item's rejection, and `f` is
@@ -390,7 +523,7 @@ export class AsyncIO<A> implements Monad<A> {
     f: (item: T, index: number) => AsyncIO<A>
   ): AsyncIO<A[]> {
     const copy = Array.from(items)
-    return new AsyncIO(() =>
+    return new AsyncIO<A[]>(ASYNC, () =>
       Promise.all(
         copy.map((item, i) => {
           // A throw from f becomes this item's rejection, so every item still
@@ -409,7 +542,8 @@ export class AsyncIO<A> implements Monad<A> {
    * Run every `AsyncIO` in an array at the same time, resolving to their
    * results as an array in input order. An empty array gives `[]`.
    *
-   * A typed `Promise.all`: every item starts at once, the first rejection in
+   * A typed `Promise.all`: every item starts at once (a microtask later when
+   * nested more than 255 runs deep, as `run` says), the first rejection in
    * time rejects the promise `run()` returns, and the others keep running
    * (no cancellation) with their rejections observed. Nothing runs until
    * `run()`, and every `run()` runs every item again. The array is copied

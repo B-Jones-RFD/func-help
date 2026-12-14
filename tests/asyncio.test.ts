@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
 import { AsyncIO, Except, IO } from '../src/index.js'
-import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const settle = (io: AsyncIO<number>) =>
   io.run().then(
@@ -672,5 +672,622 @@ describe('AsyncIO.do with concurrently', () => {
       return `${s}${n}`
     })
     await expect(prog.run()).resolves.toBe('a1')
+  })
+})
+
+// Start and callback timing, promise adoption, attempt, and the patterns that
+// already ran at any depth: behaviour the stack-safe run loop must keep.
+
+describe('AsyncIO start timing', () => {
+  it('calls the first effect before run returns', async () => {
+    const effect = vi.fn(() => Promise.resolve(1))
+    const mapped = AsyncIO.from(effect)
+      .map((n) => n + 1)
+      .run()
+    expect(effect).toHaveBeenCalledTimes(1)
+    await expect(mapped).resolves.toBe(2)
+
+    const bare = vi.fn(() => Promise.resolve(1))
+    const p = AsyncIO.from(bare).run()
+    expect(bare).toHaveBeenCalledTimes(1)
+    await expect(p).resolves.toBe(1)
+  })
+
+  it('starts every mapConcurrently item, in order, before run returns', async () => {
+    const seen: number[] = []
+    const p = AsyncIO.mapConcurrently([0, 1, 2], (n) =>
+      AsyncIO.from(() => {
+        seen.push(n)
+        return Promise.resolve(n)
+      })
+    ).run()
+    expect(seen).toStrictEqual([0, 1, 2])
+    await expect(p).resolves.toStrictEqual([0, 1, 2])
+  })
+
+  it('starts the innermost of 255 nested mapConcurrently levels before run returns', async () => {
+    let started = false
+    const page = (k: number): AsyncIO<number> =>
+      k === 0
+        ? AsyncIO.from(() => {
+            started = true
+            return Promise.resolve(0)
+          })
+        : AsyncIO.mapConcurrently([k], () => page(k - 1)).map(([x]) => x + 1)
+    const p = page(255).run()
+    expect(started).toBe(true)
+    await expect(p).resolves.toBe(255)
+  })
+
+  it('calls f and starts the first traverse item before run returns', async () => {
+    const started: number[] = []
+    const f = vi.fn((n: number) =>
+      AsyncIO.from(() => {
+        started.push(n)
+        return Promise.resolve(n)
+      })
+    )
+    const p = AsyncIO.traverse([0, 1], f).run()
+    expect(f).toHaveBeenCalledTimes(1)
+    expect(started).toStrictEqual([0])
+    await expect(p).resolves.toStrictEqual([0, 1])
+  })
+
+  it('starts the first sequence item before run returns', async () => {
+    const started: number[] = []
+    const item = (n: number) =>
+      AsyncIO.from(() => {
+        started.push(n)
+        return Promise.resolve(n)
+      })
+    const p = AsyncIO.sequence([item(0), item(1)]).run()
+    expect(started).toStrictEqual([0])
+    await expect(p).resolves.toStrictEqual([0, 1])
+  })
+})
+
+describe('AsyncIO callback timing', () => {
+  it('runs no map callback over of before run returns', async () => {
+    let ran = false
+    const p = AsyncIO.of(1)
+      .map(() => {
+        ran = true
+      })
+      .run()
+    expect(ran).toBe(false)
+    await p
+    expect(ran).toBe(true)
+  })
+
+  it('interleaves two concurrent map chains step by step', async () => {
+    const log: string[] = []
+    const chain = (n: string) =>
+      AsyncIO.of(0)
+        .map(() => log.push(`${n}1`))
+        .map(() => log.push(`${n}2`))
+        .map(() => log.push(`${n}3`))
+    await AsyncIO.concurrently([chain('a'), chain('b')]).run()
+    expect(log).toStrictEqual(['a1', 'b1', 'a2', 'b2', 'a3', 'b3'])
+  })
+
+  it('interleaves two concurrent chains over resolved promises', async () => {
+    const log: string[] = []
+    const chain = (n: string) =>
+      AsyncIO.from(() => Promise.resolve(0))
+        .map(() => log.push(`${n}1`))
+        .bind(() => AsyncIO.from(() => Promise.resolve(0)))
+        .map(() => log.push(`${n}2`))
+    await AsyncIO.concurrently([chain('a'), chain('b')]).run()
+    expect(log).toStrictEqual(['a1', 'b1', 'a2', 'b2'])
+  })
+
+  it('interleaves a chain with a separate promise chain', async () => {
+    const log: string[] = []
+    const p = AsyncIO.of(0)
+      .map(() => log.push('m1'))
+      .map(() => log.push('m2'))
+      .run()
+    void Promise.resolve()
+      .then(() => log.push('p1'))
+      .then(() => log.push('p2'))
+    await p
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve)
+    })
+    expect(log).toStrictEqual(['m1', 'p1', 'm2', 'p2'])
+  })
+})
+
+describe('AsyncIO promise adoption', () => {
+  it('adopts a promise passed to of', async () => {
+    await expect(AsyncIO.of(Promise.resolve(3)).run()).resolves.toBe(3)
+  })
+
+  it('adopts a promise a map function returns', async () => {
+    const io = AsyncIO.of(1).map(() => Promise.resolve(2))
+    await expect(io.run()).resolves.toBe(2)
+  })
+})
+
+describe('AsyncIO.attempt semantics', () => {
+  const error = new Error('boom')
+  type View = readonly ['failed', unknown] | readonly ['ok', unknown]
+  const view = (e: Except<unknown>): View =>
+    e.fold<View>(
+      (err) => ['failed', err],
+      (a) => ['ok', a]
+    )
+
+  it('lets the innermost of nested attempts catch', async () => {
+    const io = AsyncIO.of(1)
+      .map((): number => {
+        throw error
+      })
+      .attempt()
+      .attempt()
+    const outer = view(await io.run())
+    expect(outer[0]).toBe('ok')
+    expect(view(outer[1] as Except<unknown>)).toStrictEqual(['failed', error])
+  })
+
+  it('rejects run when a function chained after attempt throws', async () => {
+    const io = AsyncIO.of(1)
+      .attempt()
+      .map((): number => {
+        throw error
+      })
+    await expect(io.run()).rejects.toBe(error)
+  })
+
+  it('carries on with the steps after an attempt once it captures a rejection', async () => {
+    const after = vi.fn((s: string) => AsyncIO.of(`${s}!`))
+    const io = AsyncIO.from<number>(() => Promise.reject(error))
+      .attempt()
+      .map((e) =>
+        e.fold(
+          () => 'recovered',
+          () => 'ok'
+        )
+      )
+      .bind(after)
+    await expect(io.run()).resolves.toBe('recovered!')
+    expect(after).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AsyncIO safe patterns at depth', () => {
+  const error = new Error('bottom')
+  type View = readonly ['failed', unknown] | readonly ['ok', unknown]
+  const view = (e: Except<unknown>): View =>
+    e.fold<View>(
+      (err) => ['failed', err],
+      (a) => ['ok', a]
+    )
+  const range = Array.from({ length: DEPTH }, (_, i) => i)
+
+  it('runs a recursive bind loop DEPTH deep', async () => {
+    const down = (n: number): AsyncIO<number> =>
+      n === 0 ? AsyncIO.of(0) : AsyncIO.of(n - 1).bind(down)
+    await expect(down(DEPTH).run()).resolves.toBe(0)
+
+    const up = (n: number): AsyncIO<number> =>
+      n === 0
+        ? AsyncIO.of(0)
+        : AsyncIO.of(n - 1)
+            .bind(up)
+            .map((x) => x + 1)
+    await expect(up(DEPTH).run()).resolves.toBe(DEPTH)
+  })
+
+  it('runs a recursive loop with attempt at every step DEPTH deep, and a rejection at the bottom comes back failed under DEPTH ok layers', async () => {
+    const loop = (n: number): AsyncIO<Except<unknown>> => {
+      const io: AsyncIO<unknown> =
+        n === 0
+          ? AsyncIO.from(() => Promise.reject(error))
+          : AsyncIO.of(n).bind(() => loop(n - 1))
+      return io.attempt()
+    }
+    let layer = view(await loop(DEPTH).run())
+    let okLayers = 0
+    while (layer[0] === 'ok') {
+      okLayers++
+      layer = view(layer[1] as Except<unknown>)
+    }
+    expect(okLayers).toBe(DEPTH)
+    expect(layer[1]).toBe(error)
+  })
+
+  it('runs an AsyncIO.do block that yields DEPTH times', async () => {
+    const prog = AsyncIO.do(function* () {
+      let sum = 0
+      for (let i = 0; i < DEPTH; i++) sum += yield* AsyncIO.of(1)
+      return sum
+    })
+    await expect(prog.run()).resolves.toBe(DEPTH)
+  })
+
+  it('runs a recursive AsyncIO.do loop DEPTH deep', async () => {
+    const loop = (n: number): AsyncIO<number> =>
+      AsyncIO.do(function* () {
+        if (n === 0) return 0
+        const rest = yield* loop(n - 1)
+        return rest + 1
+      })
+    await expect(loop(DEPTH).run()).resolves.toBe(DEPTH)
+  })
+
+  it('traverses DEPTH items in order', async () => {
+    const io = AsyncIO.traverse(range, (n) => AsyncIO.of(n))
+    await expect(io.run()).resolves.toStrictEqual(range)
+  })
+
+  it('maps DEPTH items concurrently in order', async () => {
+    const io = AsyncIO.mapConcurrently(range, (n) => AsyncIO.of(n))
+    await expect(io.run()).resolves.toStrictEqual(range)
+  })
+
+  it('rejects with the same object when the bottom of a recursive loop rejects', async () => {
+    const loop = (n: number): AsyncIO<number> =>
+      n === 0
+        ? AsyncIO.from<number>(() => Promise.reject(error))
+        : AsyncIO.of(n - 1).bind(loop)
+    await expect(loop(DEPTH).run()).rejects.toBe(error)
+  })
+})
+
+describe('AsyncIO at depth', () => {
+  const error = new Error('source')
+
+  it('runs DEPTH chained maps', async () => {
+    let io = AsyncIO.of(0)
+    for (let i = 0; i < DEPTH; i++) io = io.map((n) => n + 1)
+    await expect(io.run()).resolves.toBe(DEPTH)
+  })
+
+  it('runs DEPTH chained binds built in a loop', async () => {
+    let io = AsyncIO.of(0)
+    for (let i = 0; i < DEPTH; i++) io = io.bind((n) => AsyncIO.of(n + 1))
+    await expect(io.run()).resolves.toBe(DEPTH)
+  })
+
+  it('runs DEPTH chained taps, calling each once', async () => {
+    let calls = 0
+    let io = AsyncIO.of(7)
+    for (let i = 0; i < DEPTH; i++)
+      io = io.tap(() => {
+        calls++
+      })
+    await expect(io.run()).resolves.toBe(7)
+    expect(calls).toBe(DEPTH)
+  })
+
+  it('runs nothing while a deep chain is built, and every step again on each run', async () => {
+    const effect = vi.fn(() => Promise.resolve(0))
+    let maps = 0
+    let io = AsyncIO.from(effect)
+    for (let i = 0; i < DEPTH; i++)
+      io = io.map((n) => {
+        maps++
+        return n + 1
+      })
+    expect(effect).not.toHaveBeenCalled()
+    expect(maps).toBe(0)
+    await expect(io.run()).resolves.toBe(DEPTH)
+    await expect(io.run()).resolves.toBe(DEPTH)
+    expect(effect).toHaveBeenCalledTimes(2)
+    expect(maps).toBe(2 * DEPTH)
+  })
+
+  it('rejects with the same object when the source of DEPTH chained maps rejects', async () => {
+    let io = AsyncIO.from<number>(() => Promise.reject(error))
+    for (let i = 0; i < DEPTH; i++) io = io.map((n) => n + 1)
+    let p: Promise<number> | undefined
+    expect(() => {
+      p = io.run()
+    }).not.toThrow()
+    await expect(p).rejects.toBe(error)
+  })
+})
+
+describe('AsyncIO.attempt at depth', () => {
+  const error = new Error('bottom')
+
+  it('runs a chain of DEPTH map(…).attempt() steps', async () => {
+    let io: AsyncIO<number> = AsyncIO.of(0)
+    for (let i = 0; i < DEPTH; i++)
+      io = io
+        .map((n) => n + 1)
+        .attempt()
+        .map((e) =>
+          e.fold(
+            () => -1,
+            (n) => n
+          )
+        )
+    await expect(io.run()).resolves.toBe(DEPTH)
+  })
+
+  it('captures a rejection from the bottom of DEPTH chained maps', async () => {
+    let io = AsyncIO.from<number>(() => Promise.reject(error))
+    for (let i = 0; i < DEPTH; i++) io = io.map((n) => n + 1)
+    const result = await io.attempt().run()
+    expect(
+      result.fold(
+        (e) => e,
+        () => undefined
+      )
+    ).toBe(error)
+  })
+})
+
+describe('AsyncIO.mapConcurrently at depth', () => {
+  it('runs a loop that recurses through mapConcurrently DEPTH deep', async () => {
+    const page = (k: number): AsyncIO<number> =>
+      k === 0
+        ? AsyncIO.of(0)
+        : AsyncIO.mapConcurrently([k], () => page(k - 1)).map(([x]) => x + 1)
+    await expect(page(DEPTH).run()).resolves.toBe(DEPTH)
+  })
+
+  it('runs DEPTH levels of concurrently nested with nothing between them', async () => {
+    // Built in a loop: concurrently takes built values, so building it by
+    // recursion would overflow before run.
+    let nest: AsyncIO<unknown> = AsyncIO.of(0)
+    for (let i = 0; i < DEPTH; i++) nest = AsyncIO.concurrently([nest])
+    let value: unknown = await nest.run()
+    let levels = 0
+    while (Array.isArray(value)) {
+      expect(value).toHaveLength(1)
+      levels++
+      value = value[0]
+    }
+    expect(levels).toBe(DEPTH)
+    expect(value).toBe(0)
+  })
+
+  it('starts a run nested 256 levels deep a microtask later', async () => {
+    let started = false
+    const page = (k: number): AsyncIO<number> =>
+      k === 0
+        ? AsyncIO.from(() => {
+            started = true
+            return Promise.resolve(0)
+          })
+        : AsyncIO.mapConcurrently([k], () => page(k - 1)).map(([x]) => x + 1)
+    const p = page(256).run()
+    expect(started).toBe(false)
+    await expect(p).resolves.toBe(256)
+    expect(started).toBe(true)
+  })
+})
+
+describe('AsyncIO.traverse and AsyncIO.sequence at depth', () => {
+  it('runs a loop that recurses through traverse DEPTH deep', async () => {
+    const page = (k: number): AsyncIO<number> =>
+      k === 0
+        ? AsyncIO.of(0)
+        : AsyncIO.traverse([k], () => page(k - 1)).map(([x]) => x + 1)
+    await expect(page(DEPTH).run()).resolves.toBe(DEPTH)
+  })
+
+  it('runs DEPTH levels of sequence nested one inside another', async () => {
+    // Built in a loop: sequence takes built values, so building it by
+    // recursion would overflow before run.
+    let io = AsyncIO.of(0)
+    for (let i = 0; i < DEPTH; i++)
+      io = AsyncIO.sequence([io]).map(([x]) => x + 1)
+    await expect(io.run()).resolves.toBe(DEPTH)
+  })
+
+  it('starts the innermost item of a loop that recurses through traverse DEPTH deep before run returns', async () => {
+    let started = false
+    const page = (k: number): AsyncIO<number> =>
+      k === 0
+        ? AsyncIO.from(() => {
+            started = true
+            return Promise.resolve(0)
+          })
+        : AsyncIO.traverse([k], () => page(k - 1)).map(([x]) => x + 1)
+    const p = page(DEPTH).run()
+    expect(started).toBe(true)
+    await expect(p).resolves.toBe(DEPTH)
+  })
+
+  it('starts the innermost item of DEPTH levels of sequence before run returns', async () => {
+    let started = false
+    let io = AsyncIO.from(() => {
+      started = true
+      return Promise.resolve(0)
+    })
+    for (let i = 0; i < DEPTH; i++)
+      io = AsyncIO.sequence([io]).map(([x]) => x + 1)
+    const p = io.run()
+    expect(started).toBe(true)
+    await expect(p).resolves.toBe(DEPTH)
+  })
+})
+
+describe('AsyncIO.bind with a monad of another kind', () => {
+  it('rejects run with a TypeError when a bind step returns something other than an AsyncIO', async () => {
+    const io = AsyncIO.of(1).bind(() => IO.of(2) as unknown as AsyncIO<number>)
+    await expect(io.run()).rejects.toBeInstanceOf(TypeError)
+    await expect(io.run()).rejects.toThrow(
+      'AsyncIO#bind: f must return an AsyncIO'
+    )
+  })
+})
+
+describe('AsyncIO callback timing after bind, attempt and promises', () => {
+  // Runs io beside a separate promise chain of n steps (p1, p2, …), logging
+  // each callback, each step, and when run() settles.
+  const interleave = async (
+    build: (log: string[]) => AsyncIO<unknown>,
+    n: number
+  ): Promise<string[]> => {
+    const log: string[] = []
+    const settled = build(log)
+      .run()
+      .then(
+        () => log.push('done'),
+        () => log.push('rejected')
+      )
+    let chain = Promise.resolve()
+    for (let i = 1; i <= n; i++)
+      chain = chain.then(() => void log.push(`p${i}`))
+    await settled
+    await chain
+    return log
+  }
+
+  it('runs a map after a bind three steps into a separate promise chain', async () => {
+    const log = await interleave(
+      (l) =>
+        AsyncIO.of(0)
+          .bind(() => AsyncIO.of(1))
+          .map(() => l.push('M')),
+      5
+    )
+    expect(log).toStrictEqual(['p1', 'p2', 'p3', 'M', 'p4', 'done', 'p5'])
+  })
+
+  it('runs a map after attempt one step into a separate promise chain', async () => {
+    const log = await interleave(
+      (l) =>
+        AsyncIO.of(0)
+          .attempt()
+          .map(() => l.push('M')),
+      3
+    )
+    expect(log).toStrictEqual(['p1', 'M', 'p2', 'done', 'p3'])
+  })
+
+  it('runs a map after a map that returns a promise three steps into a separate promise chain', async () => {
+    const log = await interleave(
+      (l) =>
+        AsyncIO.of(0)
+          .map(() => Promise.resolve(1))
+          .map(() => l.push('M')),
+      5
+    )
+    expect(log).toStrictEqual(['p1', 'p2', 'p3', 'M', 'p4', 'done', 'p5'])
+  })
+
+  it('interleaves a chain with binds beside a chain of maps', async () => {
+    const log: string[] = []
+    const withBinds = AsyncIO.of(0)
+      .bind(() => AsyncIO.of(0))
+      .map(() => log.push('a1'))
+      .bind(() => AsyncIO.of(0))
+      .map(() => log.push('a2'))
+    const maps = AsyncIO.of(0)
+      .map(() => log.push('b1'))
+      .map(() => log.push('b2'))
+    await AsyncIO.concurrently([withBinds, maps]).run()
+    expect(log).toStrictEqual(['b1', 'b2', 'a1', 'a2'])
+  })
+
+  it('settles a chain of two maps two steps into a separate promise chain', async () => {
+    const log = await interleave(
+      () =>
+        AsyncIO.of(0)
+          .map((n) => n + 1)
+          .map((n) => n + 1),
+      4
+    )
+    expect(log).toStrictEqual(['p1', 'p2', 'done', 'p3', 'p4'])
+  })
+
+  it('rejects at once when the effect under two maps throws synchronously', async () => {
+    const log = await interleave(
+      () =>
+        AsyncIO.from<number>(() => {
+          throw new Error('sync')
+        })
+          .map((n) => n)
+          .map((n) => n),
+      4
+    )
+    expect(log).toStrictEqual(['rejected', 'p1', 'p2', 'p3', 'p4'])
+  })
+
+  it('runs a map after an attempt that captures a synchronous throw one step into a separate promise chain', async () => {
+    const log = await interleave(
+      (l) =>
+        AsyncIO.from<number>(() => {
+          throw new Error('sync')
+        })
+          .map((n) => n)
+          .attempt()
+          .map(() => l.push('M')),
+      4
+    )
+    expect(log).toStrictEqual(['p1', 'M', 'p2', 'done', 'p3', 'p4'])
+  })
+
+  it('rejects three steps in when the first traverse item throws synchronously under a map', async () => {
+    const log = await interleave(
+      () =>
+        AsyncIO.traverse([0], () =>
+          AsyncIO.from<number>(() => {
+            throw new Error('sync')
+          }).map((n) => n)
+        )
+          .map((xs) => xs)
+          .map((xs) => xs),
+      6
+    )
+    expect(log).toStrictEqual(['p1', 'p2', 'p3', 'rejected', 'p4', 'p5', 'p6'])
+  })
+
+  it('rejects two steps in when traverse f throws for the first item', async () => {
+    const log = await interleave(
+      () =>
+        AsyncIO.traverse([0, 1], (): AsyncIO<number> => {
+          throw new Error('f')
+        })
+          .map((xs) => xs)
+          .map((xs) => xs),
+      6
+    )
+    expect(log).toStrictEqual(['p1', 'p2', 'rejected', 'p3', 'p4', 'p5', 'p6'])
+  })
+
+  it('runs a map over a Promise subclass from the effect one step after it resolves', async () => {
+    class Tracked<T> extends Promise<T> {}
+    const log = await interleave(
+      (l) => AsyncIO.from(() => Tracked.resolve(1)).map(() => l.push('M')),
+      4
+    )
+    expect(log).toStrictEqual(['M', 'p1', 'done', 'p2', 'p3', 'p4'])
+  })
+
+  it('returns the promise a bare from effect gives, a Promise subclass included', () => {
+    class Tracked<T> extends Promise<T> {}
+    const own = Tracked.resolve(1)
+    expect(AsyncIO.from(() => own).run()).toBe(own)
+  })
+})
+
+describe('AsyncIO.traverse with a monad of another kind', () => {
+  it('rejects run with a TypeError when f returns something other than an AsyncIO', async () => {
+    const io = AsyncIO.traverse(
+      [1],
+      () => IO.of(2) as unknown as AsyncIO<number>
+    )
+    await expect(io.run()).rejects.toBeInstanceOf(TypeError)
+    await expect(io.run()).rejects.toThrow(
+      'AsyncIO#bind: f must return an AsyncIO'
+    )
+  })
+
+  it('rejects run with a TypeError when a sequence item is something other than an AsyncIO', async () => {
+    const io = AsyncIO.sequence([
+      AsyncIO.of(1),
+      IO.of(2) as unknown as AsyncIO<number>,
+    ])
+    await expect(io.run()).rejects.toBeInstanceOf(TypeError)
+    await expect(io.run()).rejects.toThrow(
+      'AsyncIO#bind: f must return an AsyncIO'
+    )
   })
 })

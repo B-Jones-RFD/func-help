@@ -45,6 +45,21 @@ describe('AsyncIO types', () => {
   })
 })
 
+describe('AsyncIO variance', () => {
+  it('should be covariant in the value', () => {
+    const literal = AsyncIO.of('a' as const)
+    const widened: AsyncIO<string> = literal
+    expectTypeOf(widened).toEqualTypeOf<AsyncIO<string>>()
+  })
+
+  it('should reject a wider value where a narrower one is expected', () => {
+    const wide = AsyncIO.of<string>('a')
+    // @ts-expect-error an AsyncIO<string> may resolve to something other than 'a'
+    const narrow: AsyncIO<'a'> = wide
+    void narrow
+  })
+})
+
 describe('AsyncIO.do', () => {
   it('types each yield* binding and returns an AsyncIO', () => {
     const greeting = AsyncIO.do(function* () {

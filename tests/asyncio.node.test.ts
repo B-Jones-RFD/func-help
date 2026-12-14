@@ -52,4 +52,24 @@ describe('AsyncIO concurrent rejections', () => {
     await delay(50)
     expect(unhandled).not.toHaveBeenCalled()
   })
+
+  it('leaves no unhandled rejection when a run nested 300 levels deep rejects', async () => {
+    const first = new Error('innermost')
+    const later = new Error('sibling, 20 ms')
+    const page = (k: number): AsyncIO<number> =>
+      k === 0
+        ? AsyncIO.from<number>(() => Promise.reject(first))
+        : AsyncIO.mapConcurrently([k], () => page(k - 1)).map(([x]) => x + 1)
+    const io = AsyncIO.mapConcurrently([0, 1], (n) =>
+      n === 0
+        ? page(300)
+        : AsyncIO.from<number>(async () => {
+            await delay(20)
+            throw later
+          })
+    )
+    await expect(io.run()).rejects.toBe(first)
+    await delay(50)
+    expect(unhandled).not.toHaveBeenCalled()
+  })
 })
