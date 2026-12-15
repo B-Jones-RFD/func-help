@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
 import { Do, IO, Reader } from '../src/index.js'
-import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import {
+  DEPTH,
+  itObeysDoLaws,
+  itObeysMonadLaws,
+  thrownBy,
+} from './test-utils.js'
 
 type Env = { baseUrl: string; debug: boolean }
 const env: Env = { baseUrl: 'https://api.test', debug: false }
@@ -280,6 +285,29 @@ const arbReader: fc.Arbitrary<Reader<number, number>> = fc.oneof(
 const probes = [0, ...fc.sample(fc.integer(), { numRuns: 10, seed: 1 })]
 const sameOnProbes = (x: Reader<number, number>, y: Reader<number, number>) =>
   probes.every((e) => x.run(e) === y.run(e))
+
+describe('Reader.do with a step that throws', () => {
+  it('does not run a catch or finally around a step that throws', () => {
+    const error = new Error('boom')
+    const caught = vi.fn()
+    const cleanup = vi.fn()
+    const program = Reader.do(function* () {
+      try {
+        return yield* Reader.asks<Env, number>(() => {
+          throw error
+        })
+      } catch {
+        caught()
+        return 0
+      } finally {
+        cleanup()
+      }
+    })
+    expect(thrownBy(() => program.run(env))).toBe(error)
+    expect(caught).not.toHaveBeenCalled()
+    expect(cleanup).not.toHaveBeenCalled()
+  })
+})
 
 describe('Reader laws', () => {
   itObeysMonadLaws({

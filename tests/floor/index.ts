@@ -50,6 +50,11 @@ export const eitherTry: Either<Error, number> = Either.tryCatch(
   effect,
   (e: unknown): Error => new Error(String(e))
 )
+const eitherTryUnknownInferred = Either.tryCatch(effect)
+export const eitherTryUnknownIsExact: Equal<
+  typeof eitherTryUnknownInferred,
+  Either<unknown, number>
+> = true
 export const eitherTryNamed: Either<Error, number> = Either.tryCatch<
   Error,
   number
@@ -469,6 +474,15 @@ export const readerDoAnnotated: Reader<FloorEnv, string> = Reader.do<
 
 // Variance, as callers see it through the published declarations. Each
 // directive marks an assignment that must not compile.
+export const eitherWiden: Either<string, string> = Either.right<'e', 'a'>('a')
+const eitherWide = Either.right<string, string>('a')
+// @ts-expect-error the Right of an Either<string, string> may not be 'a'
+export const eitherNarrowRight: Either<string, 'a'> = eitherWide
+// @ts-expect-error the Left of an Either<string, string> may not be 'e'
+export const eitherNarrowLeft: Either<'e', string> = eitherWide
+export const exceptWiden: Except<string> = Except.ok<'a'>('a')
+// @ts-expect-error an Except<string> may hold something other than 'a'
+export const exceptNarrow: Except<'a'> = Except.ok<string>('a')
 export const ioWiden: IO<string> = IO.of<'a'>('a')
 // @ts-expect-error an IO<string> may produce something other than 'a'
 export const ioNarrow: IO<'a'> = IO.of<string>('a')

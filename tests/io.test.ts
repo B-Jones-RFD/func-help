@@ -399,6 +399,44 @@ describe('IO.do', () => {
   })
 })
 
+describe('IO.do with a step that throws', () => {
+  it('does not run a catch or finally around a step that throws', () => {
+    const error = new Error('boom')
+    const caught = vi.fn()
+    const cleanup = vi.fn()
+    const program = IO.do(function* () {
+      try {
+        return yield* IO.failed<number>(error)
+      } catch {
+        caught()
+        return 0
+      } finally {
+        cleanup()
+      }
+    })
+    expect(thrownBy(program)).toBe(error)
+    expect(caught).not.toHaveBeenCalled()
+    expect(cleanup).not.toHaveBeenCalled()
+  })
+})
+
+describe('IO.attempt with a promise', () => {
+  it('gives ok holding the promise itself, and does not capture its rejection', async () => {
+    const error = new Error('later')
+    const rejected = Promise.reject(error)
+    const result = IO.from(() => rejected)
+      .attempt()
+      .run()
+    expect(
+      result.fold<unknown>(
+        (e) => e,
+        (a) => a
+      )
+    ).toBe(rejected)
+    await expect(rejected).rejects.toBe(error)
+  })
+})
+
 describe('IO.do with attempt', () => {
   it('binds the Except that attempt produces, and keeps a throw inside run', () => {
     const boom = new Error('boom')

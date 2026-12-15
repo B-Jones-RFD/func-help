@@ -167,3 +167,19 @@ export class IterableBox<T> extends Box<T> {
     return (yield this) as T
   }
 }
+
+/** What `f` throws, so a test can compare it with `toBe`; fails if nothing is thrown. */
+export const thrownBy = (f: () => unknown): unknown => {
+  try {
+    f()
+  } catch (e) {
+    return e
+  }
+  throw new Error('expected a throw, but nothing was thrown')
+}
+
+/** A promise that resolves after `ms` milliseconds. */
+export const delay = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms)
+  })

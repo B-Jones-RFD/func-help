@@ -129,6 +129,21 @@ describe('Except constructors', () => {
   })
 })
 
+describe('Except variance', () => {
+  it('should be covariant in the value', () => {
+    const literal = Except.ok<'a'>('a')
+    const widened: Except<string> = literal
+    expectTypeOf(widened).toEqualTypeOf<Except<string>>()
+  })
+
+  it('should reject a wider value where a narrower one is expected', () => {
+    const wide = Except.ok<string>('a')
+    // @ts-expect-error an Except<string> may hold something other than 'a'
+    const narrow: Except<'a'> = wide
+    void narrow
+  })
+})
+
 describe('Except operations', () => {
   const value = Except.ok(1)
 

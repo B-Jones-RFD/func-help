@@ -1,5 +1,11 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { AsyncIO, type Except, IO, type Unit } from '../src/index.js'
+import {
+  AsyncIO,
+  type Effect,
+  type Except,
+  IO,
+  type Unit,
+} from '../src/index.js'
 
 describe('IO types', () => {
   it('should type of by its value', () => {
@@ -47,6 +53,14 @@ describe('IO types', () => {
 
   it('should type attempt as an IO of an Except', () => {
     expectTypeOf(IO.of(1).attempt()).toEqualTypeOf<IO<Except<number>>>()
+  })
+})
+
+describe('Effect', () => {
+  it('should be the thunk IO.from takes', () => {
+    expectTypeOf<Effect<number>>().toEqualTypeOf<() => number>()
+    const effect: Effect<number> = () => 1
+    expectTypeOf(IO.from(effect)).toEqualTypeOf<IO<number>>()
   })
 })
 

@@ -2,11 +2,7 @@
 // unhandled rejections through process, which browsers don't have.
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { AsyncIO } from '../src/index.js'
-
-const delay = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms)
-  })
+import { delay } from './test-utils.js'
 
 describe('AsyncIO concurrent rejections', () => {
   const unhandled = vi.fn()

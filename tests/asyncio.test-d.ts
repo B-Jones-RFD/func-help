@@ -1,5 +1,11 @@
 import { describe, it, expectTypeOf } from 'vitest'
-import { AsyncIO, Except, IO, type Unit } from '../src/index.js'
+import {
+  type AsyncEffect,
+  AsyncIO,
+  Except,
+  IO,
+  type Unit,
+} from '../src/index.js'
 
 describe('AsyncIO types', () => {
   it('should type of as an AsyncIO of the value', () => {
@@ -42,6 +48,14 @@ describe('AsyncIO types', () => {
 
   it('should type run as a promise of the value', () => {
     expectTypeOf(AsyncIO.of(1).run).returns.toEqualTypeOf<Promise<number>>()
+  })
+})
+
+describe('AsyncEffect', () => {
+  it('should be the thunk AsyncIO.from takes', () => {
+    expectTypeOf<AsyncEffect<number>>().toEqualTypeOf<() => Promise<number>>()
+    const effect: AsyncEffect<number> = () => Promise.resolve(1)
+    expectTypeOf(AsyncIO.from(effect)).toEqualTypeOf<AsyncIO<number>>()
   })
 })
 

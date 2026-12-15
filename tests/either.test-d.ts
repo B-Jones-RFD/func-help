@@ -84,6 +84,28 @@ describe('Either.isLeft and Either.isRight', () => {
   })
 })
 
+describe('Either variance', () => {
+  it('should be covariant on both sides', () => {
+    const literal = Either.right<'e', 'a'>('a')
+    const widened: Either<string, string> = literal
+    expectTypeOf(widened).toEqualTypeOf<Either<string, string>>()
+  })
+
+  it('should reject a wider Right where a narrower one is expected', () => {
+    const wide = Either.right<string, string>('a')
+    // @ts-expect-error the Right may be something other than 'a'
+    const narrow: Either<string, 'a'> = wide
+    void narrow
+  })
+
+  it('should reject a wider Left where a narrower one is expected', () => {
+    const wide = Either.right<string, string>('a')
+    // @ts-expect-error the Left may be something other than 'e'
+    const narrow: Either<'e', string> = wide
+    void narrow
+  })
+})
+
 describe('Either operations', () => {
   const e = Either.right<string, number>(1)
 

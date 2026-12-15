@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
 import { Do, Either, Except } from '../src/index.js'
-import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import {
+  DEPTH,
+  itObeysDoLaws,
+  itObeysMonadLaws,
+  thrownBy,
+} from './test-utils.js'
 
 const arbEither: fc.Arbitrary<Either<string, number>> = fc.oneof(
   fc.integer().map((n) => Either.right<string, number>(n)),
@@ -370,6 +375,60 @@ describe('Either.tap', () => {
 })
 
 describe('Either throw behaviour', () => {
+  it('fold lets a throw from the handler it runs propagate from the call', () => {
+    const boom = new Error('boom')
+    const throwing = (): never => {
+      throw boom
+    }
+    expect(
+      thrownBy(() => Either.left<string, number>('e').fold(throwing, () => 0))
+    ).toBe(boom)
+    expect(
+      thrownBy(() => Either.right<string, number>(1).fold(() => 0, throwing))
+    ).toBe(boom)
+  })
+
+  it('match lets a throw from the handler it runs propagate from the call', () => {
+    const boom = new Error('boom')
+    const throwing = (): never => {
+      throw boom
+    }
+    expect(
+      thrownBy(() =>
+        Either.left<string, number>('e').match({
+          left: throwing,
+          right: () => 0,
+        })
+      )
+    ).toBe(boom)
+    expect(
+      thrownBy(() =>
+        Either.right<string, number>(1).match({
+          left: () => 0,
+          right: throwing,
+        })
+      )
+    ).toBe(boom)
+  })
+
+  it('getOrElse lets a throw from the fallback propagate from the call', () => {
+    const boom = new Error('boom')
+    const throwing = (): never => {
+      throw boom
+    }
+    expect(
+      thrownBy(() => Either.left<string, number>('e').getOrElse(throwing))
+    ).toBe(boom)
+  })
+
+  it('fromNullable lets a throw from onNull propagate from the call', () => {
+    const boom = new Error('boom')
+    const throwing = (): never => {
+      throw boom
+    }
+    expect(thrownBy(() => Either.fromNullable(null, throwing))).toBe(boom)
+  })
+
   it('tap lets a throw from f propagate from the call', () => {
     const boom = new Error('boom')
     expect(() =>

@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
 import { Do, IO, State } from '../src/index.js'
-import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import {
+  DEPTH,
+  itObeysDoLaws,
+  itObeysMonadLaws,
+  thrownBy,
+} from './test-utils.js'
 
 const arbState: fc.Arbitrary<State<number, number>> = fc.oneof(
   fc.integer().map((n) => State.of<number, number>(n)),
@@ -243,6 +248,29 @@ describe('State.do', () => {
   })
 })
 
+describe('State.do with a step that throws', () => {
+  it('does not run a catch or finally around a step that throws', () => {
+    const error = new Error('boom')
+    const caught = vi.fn()
+    const cleanup = vi.fn()
+    const program = State.do(function* () {
+      try {
+        return yield* State.gets<number, number>(() => {
+          throw error
+        })
+      } catch {
+        caught()
+        return 0
+      } finally {
+        cleanup()
+      }
+    })
+    expect(thrownBy(() => program.run(0))).toBe(error)
+    expect(caught).not.toHaveBeenCalled()
+    expect(cleanup).not.toHaveBeenCalled()
+  })
+})
+
 describe('State at depth', () => {
   const countdown = (n: number): State<number, void> =>
     n === 0
@@ -331,13 +359,14 @@ describe('State at depth', () => {
 })
 
 describe('State.bind with a monad of another kind', () => {
-  it('throws a TypeError from run when a bind step returns something other than a State', () => {
+  it('throws a TypeError from run, eval and exec when a bind step returns something other than a State', () => {
     const st = State.of<number, number>(1).bind(
       () => IO.of(2) as unknown as State<number, number>
     )
-    expect(() => st.run(0)).toThrow(
-      new TypeError('State#bind: f must return a State')
-    )
+    const error = new TypeError('State#bind: f must return a State')
+    expect(() => st.run(0)).toThrow(error)
+    expect(() => st.eval(0)).toThrow(error)
+    expect(() => st.exec(0)).toThrow(error)
   })
 })
 

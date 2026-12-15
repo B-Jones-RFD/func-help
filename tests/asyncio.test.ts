@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
 import { AsyncIO, Except, IO } from '../src/index.js'
-import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import { DEPTH, delay, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const settle = (io: AsyncIO<number>) =>
   io.run().then(
@@ -439,6 +439,20 @@ describe('AsyncIO.tap', () => {
   })
 })
 
+describe('AsyncIO.tap with an async function', () => {
+  it('resolves without waiting for the promise the function returns', async () => {
+    let finish = () => {}
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    // If tap waited for the promise, this would never resolve.
+    const io = AsyncIO.of(1).tap(() => pending)
+    await expect(io.run()).resolves.toBe(1)
+    finish()
+    await pending
+  })
+})
+
 describe('AsyncIO.run', () => {
   it('returns a rejected promise instead of throwing when the effect throws synchronously', async () => {
     const io = AsyncIO.from<number>(() => {
@@ -517,6 +531,27 @@ describe('AsyncIO.do', () => {
   })
 })
 
+describe('AsyncIO.do with a step that rejects', () => {
+  it('does not run a catch or finally around a step that rejects', async () => {
+    const error = new Error('boom')
+    const caught = vi.fn()
+    const cleanup = vi.fn()
+    const program = AsyncIO.do(function* () {
+      try {
+        return yield* AsyncIO.failed<number>(error)
+      } catch {
+        caught()
+        return 0
+      } finally {
+        cleanup()
+      }
+    })
+    await expect(program.run()).rejects.toBe(error)
+    expect(caught).not.toHaveBeenCalled()
+    expect(cleanup).not.toHaveBeenCalled()
+  })
+})
+
 describe('AsyncIO.do with fromIO and fromExcept', () => {
   it('binds the values of a lifted IO and a lifted Except', async () => {
     const prog = AsyncIO.do(function* () {
@@ -536,11 +571,6 @@ describe('AsyncIO.do with fromIO and fromExcept', () => {
     await expect(prog.run()).rejects.toBe(error)
   })
 })
-
-const delay = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms)
-  })
 
 describe('AsyncIO.traverse', () => {
   it('resolves to [] for an empty array', async () => {
@@ -741,6 +771,13 @@ describe('AsyncIO.mapConcurrently', () => {
     expect(f).toHaveBeenCalledTimes(4)
     expect(effect).toHaveBeenCalledTimes(4)
   })
+
+  it('copies the array when built', async () => {
+    const items = [1, 2]
+    const io = AsyncIO.mapConcurrently(items, (n) => AsyncIO.of(n))
+    items.push(3)
+    await expect(io.run()).resolves.toStrictEqual([1, 2])
+  })
 })
 
 describe('AsyncIO.concurrently', () => {
@@ -769,6 +806,13 @@ describe('AsyncIO.concurrently', () => {
     await expect(
       AsyncIO.concurrently([AsyncIO.of('localhost'), AsyncIO.of(8080)]).run()
     ).resolves.toStrictEqual(['localhost', 8080])
+  })
+
+  it('copies the array when built', async () => {
+    const items = [AsyncIO.of(1), AsyncIO.of(2)]
+    const io = AsyncIO.concurrently(items)
+    items.push(AsyncIO.of(3))
+    await expect(io.run()).resolves.toStrictEqual([1, 2])
   })
 })
 
@@ -945,6 +989,24 @@ describe('AsyncIO promise adoption', () => {
   it('adopts a promise a map function returns', async () => {
     const io = AsyncIO.of(1).map(() => Promise.resolve(2))
     await expect(io.run()).resolves.toBe(2)
+  })
+
+  // The next function's argument shows it: run() alone can't resolve to a
+  // promise, whether or not the value was awaited first.
+  it('gives the next function what a promise from a lifted IO resolves to', async () => {
+    const next = vi.fn()
+    await AsyncIO.fromIO(IO.of(Promise.resolve(3)))
+      .tap(next)
+      .run()
+    expect(next.mock.calls).toStrictEqual([[3]])
+  })
+
+  it('gives the next function what a promise in a lifted Except resolves to', async () => {
+    const next = vi.fn()
+    await AsyncIO.fromExcept(Except.ok(Promise.resolve(3)))
+      .tap(next)
+      .run()
+    expect(next.mock.calls).toStrictEqual([[3]])
   })
 })
 
