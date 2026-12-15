@@ -395,10 +395,9 @@ export class State<in out S, out A> implements Monad<A> {
    * `State.of(1)` names no state type, so beside other States write it out:
    * `State.of<number, number>(1)`.
    *
-   * Nothing in
-   * the block runs until `run()`, `eval()` or `exec()`, and every run starts
-   * the block afresh. A throw in the block is thrown from that call. A plain
-   * `yield` (without `*`) binds `unknown`; use `yield*`.
+   * Nothing in the block runs until `run()`, `eval()` or `exec()`, and every
+   * run starts the block afresh. A throw in the block is thrown from that
+   * call. A plain `yield` (without `*`) binds `unknown`; use `yield*`.
    *
    * When a yielded step throws, the block is abandoned there: a `catch` or
    * `finally` around the `yield*` does not run. The error is thrown from the

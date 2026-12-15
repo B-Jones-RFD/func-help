@@ -549,7 +549,7 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `Either.left`         | static method   | Construct a `Left`. Haskell's `Left`.                                                                                                               |
 | `Either.right`        | static method   | Construct a `Right`. Haskell's `Right`.                                                                                                             |
 | `Either.of`           | static method   | Lift a value into a `Right`. Haskell's `pure`.                                                                                                      |
-| `Either.fromNullable` | static method   | `null` or `undefined` becomes a `Left` from `onNull()`; anything else is a `Right`.                                                                 |
+| `Either.fromNullable` | static method   | `null` or `undefined` becomes a `Left` from `onNull()`; anything else is a `Right`. Haskell's nearest is `maybeToRight` (either).                   |
 | `Either.tryCatch`     | static method   | Run `effect`: its result is a `Right`, a throw is a `Left` (`unknown`, or mapped by `onError`).                                                     |
 | `Either.do`           | static method   | A `do` block over `Either`: `yield*` binds each `Right`, and the first `Left` stops it. The Left is the union of the yielded Lefts. Haskell's `do`. |
 | `Either.traverse`     | static method   | Apply `f` to each item and collect the Rights; the first Left stops it. Haskell's `traverse`.                                                       |
@@ -565,7 +565,7 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `fold`                | instance method | Collapse to one value with `onLeft` or `onRight`. Haskell's `either`.                                                                               |
 | `match`               | instance method | Collapse to one value with handlers `{ left, right }`.                                                                                              |
 | `getOrElse`           | instance method | The `Right` value, or `fallback(left)`. Haskell's `fromRight`, with a function: write `() => value` for a constant.                                 |
-| `swap`                | instance method | Exchange `Left` and `Right`.                                                                                                                        |
+| `swap`                | instance method | Exchange `Left` and `Right`. Haskell's `swapEither` (either).                                                                                       |
 | `tap`                 | instance method | Run a side effect with a `Right`, keeping the `Either`.                                                                                             |
 | `mapLeft`             | instance method | Apply `f` to a `Left`; a `Right` passes through. Haskell's `first` (Data.Bifunctor).                                                                |
 | `bimap`               | instance method | Apply `onLeft` to a `Left` or `onRight` to a `Right`. Haskell's `bimap`.                                                                            |
@@ -574,33 +574,33 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 
 ### Except
 
-| Export                | Kind            | Summary                                                                                                                     |
-| --------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Except`              | class           | A failure holding an `Error`, or a success holding an `A`. Like mtl's `Except`, with `Error` fixed.                         |
-| `Except.failed`       | static method   | Construct a failure. Haskell's `throwError`.                                                                                |
-| `Except.ok`           | static method   | Construct a success. Haskell's `return`.                                                                                    |
-| `Except.of`           | static method   | Lift a value into a success. Haskell's `pure`.                                                                              |
-| `Except.fromNullable` | static method   | `null` or `undefined` becomes a failure from `onNull()`; anything else is a success.                                        |
-| `Except.tryCatch`     | static method   | Run `effect`: its result is a success, a throw is a failure (non-`Error` throws are wrapped, with the original as `cause`). |
-| `Except.fromEither`   | static method   | An `Either<Error, A>` as an `Except`. Haskell's `except`.                                                                   |
-| `Except.do`           | static method   | A `do` block over `Except`: `yield*` binds each success, and the first failure stops it. Haskell's `do`.                    |
-| `Except.traverse`     | static method   | Apply `f` to each item and collect the values; the first failure stops it. Haskell's `traverse`.                            |
-| `Except.sequence`     | static method   | An array (or tuple) of `Except`s as an `Except` of an array (or tuple). Haskell's `sequence`.                               |
-| `Except.join`         | static method   | Flatten an `Except` holding an `Except`; the outer failure wins. Haskell's `join`.                                          |
-| `isFailed`            | instance method | `true` for a failure. Haskell's `isLeft`.                                                                                   |
-| `isOk`                | instance method | `true` for a success. Haskell's `isRight`.                                                                                  |
-| `map`                 | instance method | Apply `f` to a success; a failure passes through. Haskell's `fmap`.                                                         |
-| `as`                  | instance method | Replace the success value; a failure passes through. Haskell's `<$`.                                                        |
-| `asUnit`              | instance method | Replace the success value with `Unit`. Haskell's `void`.                                                                    |
-| `bind`                | instance method | Chain a step that returns an `Except`; a failure short-circuits. Haskell's `>>=`.                                           |
-| `fold`                | instance method | Collapse to one value with `onError` or `onSuccess`. Haskell's `either`.                                                    |
-| `match`               | instance method | Collapse to one value with handlers `{ failed, ok }`.                                                                       |
-| `getOrElse`           | instance method | The success value, or `fallback(error)`. Haskell's `fromRight`, with a function: write `() => value` for a constant.        |
-| `tap`                 | instance method | Run a side effect with a success, keeping the `Except`.                                                                     |
-| `mapError`            | instance method | Apply `f` (`Error` to `Error`) to a failure; a success passes through. Haskell's `withExcept`.                              |
-| `catchError`          | instance method | Recover from a failure with a handler that returns an `Except` of the same type. Haskell's `catchError`.                    |
-| `toEither`            | instance method | This `Except` as an `Either<Error, A>`. Haskell's `runExcept`.                                                              |
-| `[Symbol.iterator]`   | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.                                          |
+| Export                | Kind            | Summary                                                                                                                            |
+| --------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `Except`              | class           | A failure holding an `Error`, or a success holding an `A`. Like mtl's `Except`, with `Error` fixed.                                |
+| `Except.failed`       | static method   | Construct a failure. Haskell's `throwError`.                                                                                       |
+| `Except.ok`           | static method   | Construct a success. Haskell's `return`.                                                                                           |
+| `Except.of`           | static method   | Lift a value into a success. Haskell's `pure`.                                                                                     |
+| `Except.fromNullable` | static method   | `null` or `undefined` becomes a failure from `onNull()`; anything else is a success. Haskell's nearest is `maybeToRight` (either). |
+| `Except.tryCatch`     | static method   | Run `effect`: its result is a success, a throw is a failure (non-`Error` throws are wrapped, with the original as `cause`).        |
+| `Except.fromEither`   | static method   | An `Either<Error, A>` as an `Except`. Haskell's `except`.                                                                          |
+| `Except.do`           | static method   | A `do` block over `Except`: `yield*` binds each success, and the first failure stops it. Haskell's `do`.                           |
+| `Except.traverse`     | static method   | Apply `f` to each item and collect the values; the first failure stops it. Haskell's `traverse`.                                   |
+| `Except.sequence`     | static method   | An array (or tuple) of `Except`s as an `Except` of an array (or tuple). Haskell's `sequence`.                                      |
+| `Except.join`         | static method   | Flatten an `Except` holding an `Except`; the outer failure wins. Haskell's `join`.                                                 |
+| `isFailed`            | instance method | `true` for a failure. Haskell's `isLeft`.                                                                                          |
+| `isOk`                | instance method | `true` for a success. Haskell's `isRight`.                                                                                         |
+| `map`                 | instance method | Apply `f` to a success; a failure passes through. Haskell's `fmap`.                                                                |
+| `as`                  | instance method | Replace the success value; a failure passes through. Haskell's `<$`.                                                               |
+| `asUnit`              | instance method | Replace the success value with `Unit`. Haskell's `void`.                                                                           |
+| `bind`                | instance method | Chain a step that returns an `Except`; a failure short-circuits. Haskell's `>>=`.                                                  |
+| `fold`                | instance method | Collapse to one value with `onError` or `onSuccess`. Haskell's `either`.                                                           |
+| `match`               | instance method | Collapse to one value with handlers `{ failed, ok }`.                                                                              |
+| `getOrElse`           | instance method | The success value, or `fallback(error)`. Haskell's `fromRight`, with a function: write `() => value` for a constant.               |
+| `tap`                 | instance method | Run a side effect with a success, keeping the `Except`.                                                                            |
+| `mapError`            | instance method | Apply `f` (`Error` to `Error`) to a failure; a success passes through. Haskell's `withExcept`.                                     |
+| `catchError`          | instance method | Recover from a failure with a handler that returns an `Except` of the same type. Haskell's `catchError`.                           |
+| `toEither`            | instance method | This `Except` as an `Either<Error, A>`. Haskell's `runExcept`.                                                                     |
+| `[Symbol.iterator]`   | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.                                                 |
 
 ### IO
 
@@ -706,30 +706,42 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `StatePair<S, A>` | type      | The pair a state computation produces: `[result, state]`, result first.          |
 | `Unit`            | type      | `void`: the result of an effect run only for what it does. Haskell's `()`.       |
 
-## Changes in 0.9
+## Migrating to 1.0
 
-0.9.0 corrects one type before 1.0 settles the API.
+From 0.9.0 there is nothing to change: 1.0 adds and removes nothing. It marks the API as stable. From 1.0, releases follow SemVer strictly, and anything removed or changed is first deprecated in a minor release that names the major removing it.
+
+From an earlier version, make the changes listed under each release newer than yours.
+
+**0.9.0**
 
 - **`IO.sequence`, `AsyncIO.sequence` and `AsyncIO.concurrently` type an inline `failed` as `never`, not `any`.** In `IO.sequence([IO.of(1), IO.failed(error)])` the second value was `any`, so code using it was not checked. If that code no longer compiles, name the type: `IO.failed<string>(error)`. Three related cases change too:
   - **An inline `AsyncIO.from` whose promise has no type** was `any`. It is now `never` if the promise always rejects, and `unknown` for `new Promise(…)`. Write `new Promise<string>(…)`.
   - **A list typed `any`** now gives an array of `never`, as `Except.sequence` does. Give the list a type.
-  - **A generic function of your own that passes a tuple on:** `items: T`, with `T extends readonly IO<any>[]`, may still compile but give an array of `any`, and `items: { [K in keyof T]: IO<T[K]> }` no longer compiles. Pass `items as unknown as readonly IO<unknown>[]` and cast the result, or take `readonly IO<A>[]` if you don't need a tuple.
+  - **A generic function of your own that passes a tuple on:** `items: T`, with `T extends readonly IO<any>[]`, may still compile but give an array of `any`, and `items: { [K in keyof T]: IO<T[K]> }` no longer compiles. Pass `items as unknown as readonly IO<unknown>[]` and cast the result, for the second form `as IO<{ -readonly [K in keyof T]: T[K] }>`, or take `readonly IO<A>[]` if you don't need a tuple.
 
-## Changes in 0.8
-
-0.8.0 changes four things that 1.0 would otherwise fix in place.
+**0.8.0**
 
 - **`Either.right` and `Either.tryCatch` take the Left type first**, as `Either<L, R>` does. Swap the type arguments wherever you name them: `Either.right<number, string>(1)` is now `Either.right<string, number>(1)`, and `Either.tryCatch<number, Error>(effect, onError)` is now `Either.tryCatch<Error, number>(effect, onError)`. Check every such call yourself: one whose two types both accept the value still compiles in the old order, possibly with the wrong type. `Either.right` needs both types or neither. Calls that name no types, and `Either.tryCatch` without `onError`, are unchanged.
 - **`match` has one shape on `Either` and `Except`:** `match<B, C = B>`, where `B` is what the first handler returns and `C` what the second does, and the result is `B | C`. If you named the handlers object's type on `Either#match`, name the result instead, as in `match<string>(…)`, or leave it out. On `Except#match`, handlers that return different types now give their union where one wider type was inferred before; annotate the result or name the type if you relied on that.
 - **`Except#isError` is now `isFailed`.** Rename the call.
 - **`State#toFunction` is removed.** Write `(s) => state.run(s)`.
 
-## Changes in 0.7
-
-0.7.0 removes two exports so that 1.0 doesn't promise them.
+**0.7.0**
 
 - **`IO.fromPromise` is removed.** Use `AsyncIO.from(thunk)` for async work, or `IO.from(thunk)` if you really want an `IO<Promise<A>>`.
-- **`StateT` is removed.** Copy `src/monads/StateT.ts` from 0.6.x into your app, changing its `../types.js` and `../utils/Do.js` imports to `@b-jones-rfd/func-help`, or use `State` for the pure part and the wrapped monad for the effect. A typed `StateT` is planned after 1.0.
+- **`StateT` is removed.** Copy [`src/monads/StateT.ts`](https://github.com/B-Jones-RFD/func-help/blob/v0.6.4/src/monads/StateT.ts) from 0.6.4 into your app, changing its `../types.js` and `../utils/Do.js` imports to `@b-jones-rfd/func-help`, or use `State` for the pure part and the wrapped monad for the effect. A typed `StateT` is planned for a later minor release.
+
+**0.6.0**
+
+- **`flatMap` is now `bind`** on every type. Rename each call; it behaves the same. If you pass a monad of your own to `Do`, or to a `StateT` you copy (see 0.7.0), rename its `flatMap` method to `bind` too.
+- **`State.return` is removed.** Use `State.of`.
+
+**0.5.0**
+
+- **`Either.tryCatch` without `onError` has an `unknown` Left.** A call that names the error type without converting it, such as `Either.tryCatch<number, MyError>(fn)`, no longer compiles. Pass `onError` to convert the thrown value, and put the Left type first, as 0.8.0 requires: `Either.tryCatch<MyError, number>(fn, onError)`.
+- **`Except#match` takes a handlers object.** Change `except.match(onError, onOk)` to `except.match({ failed: onError, ok: onOk })`, or use `except.fold(onError, onOk)`.
+
+Some changes in 0.5.0, 0.6.0, 0.6.2, 0.7.1, 0.7.2 and 0.9.0 also affect edge cases, and 0.4.0 made the package ESM only and requires Node 22.12. The [CHANGELOG](CHANGELOG.md) describes each.
 
 ## Contributing
 

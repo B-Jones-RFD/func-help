@@ -213,7 +213,8 @@ export class Except<A> implements Monad<A> {
   /**
    * Report whether this `Except` failed.
    *
-   * This is Haskell's `isLeft` (Data.Either), named to pair with `failed`.
+   * Plays the part of Haskell's `isLeft` (Data.Either), named to pair with
+   * `failed`.
    *
    * It does not narrow the type; use `fold` or `match` to reach the error.
    *
@@ -230,7 +231,8 @@ export class Except<A> implements Monad<A> {
   /**
    * Report whether this `Except` is ok.
    *
-   * This is Haskell's `isRight` (Data.Either), named to pair with `ok`.
+   * Plays the part of Haskell's `isRight` (Data.Either), named to pair with
+   * `ok`.
    *
    * It does not narrow the type; use `fold` or `match` to reach the value.
    *
