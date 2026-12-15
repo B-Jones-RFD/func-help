@@ -494,6 +494,10 @@ export class IO<A> implements Monad<A> {
    * the block afresh. A throw in the block is thrown from `run()`. A plain
    * `yield` (without `*`) binds `unknown`; use `yield*`.
    *
+   * When a yielded step throws, the block is abandoned there: a `catch` or
+   * `finally` around the `yield*` does not run. To handle the error in the
+   * block, bind `yield* m.attempt()`.
+   *
    * @typeParam A - The value the block returns.
    * @param block - A generator function that `yield*`s IOs and returns the
    *   result.

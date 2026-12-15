@@ -396,6 +396,10 @@ export class State<in out S, out A> implements Monad<A> {
    * the block afresh. A throw in the block is thrown from that call. A plain
    * `yield` (without `*`) binds `unknown`; use `yield*`.
    *
+   * When a yielded step throws, the block is abandoned there: a `catch` or
+   * `finally` around the `yield*` does not run. The error is thrown from the
+   * call that ran the State.
+   *
    * @typeParam S - The state type; inferred from the yielded States.
    * @typeParam A - The value the block returns.
    * @param block - A generator function that `yield*`s States and returns the

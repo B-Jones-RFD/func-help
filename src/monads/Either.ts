@@ -711,6 +711,10 @@ export class Either<L, R> implements Monad<R> {
    * runs at once, so a throw in it propagates from this call. A plain `yield`
    * (without `*`) binds `unknown`; use `yield*`.
    *
+   * When a yielded step is a Left, the block is abandoned there: a `catch` or
+   * `finally` around the `yield*` does not run. Recover on the step itself, as
+   * in `yield* m.catchError(…)`.
+   *
    * The result's Left type is the union of the Left types of every Either the
    * block yields.
    *

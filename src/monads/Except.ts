@@ -623,6 +623,10 @@ export class Except<A> implements Monad<A> {
    * captured as a failure. A plain `yield` (without `*`) binds `unknown`; use
    * `yield*`.
    *
+   * When a yielded step is a failure, the block is abandoned there: a `catch` or
+   * `finally` around the `yield*` does not run. Recover on the step itself, as
+   * in `yield* m.catchError(…)`.
+   *
    * @typeParam A - The value the block returns.
    * @param block - A generator function that `yield*`s Excepts and returns
    *   the result.

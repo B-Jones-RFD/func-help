@@ -30,7 +30,20 @@ import type { Monad } from '../types.js'
  * yield's type to the value sent back in; annotate it.
  *
  * Unlike Haskell, the compiler does not check that every monad yielded in one
- * block is the same kind as `of` builds; mixing kinds fails at run time.
+ * block is the same kind as `of` builds. Mixing kinds is a mistake that may go
+ * unnoticed: running an `IO`, `AsyncIO`, `State` or `Reader` block fails with
+ * a `TypeError` in most cases, but a mixed block can also give a result, or a
+ * value of the wrong kind, with no error. Each package type's own `do` rejects
+ * a mixed block at compile time.
+ *
+ * The monad's `bind` must call its function at most once each time it runs. A
+ * generator can't be resumed twice from the same point, so, unlike Haskell's
+ * `do`, a block over a list, or any monad that continues more than once,
+ * gives wrong results with no error. Chain `bind` by hand there.
+ *
+ * When a yielded step fails, the block is abandoned at that `yield`: a
+ * `catch` or `finally` around it does not run. Recover on the step itself,
+ * before yielding it.
  *
  * A throw in the generator surfaces the way the underlying monad surfaces a throw in `bind`: from `run()` for IO, State or Reader, as a rejection of `run()`'s promise for AsyncIO, and from the `Do` call itself for Either or Except.
  *

@@ -451,7 +451,12 @@ export class AsyncIO<A> implements Monad<A> {
    *
    * If `sideEffect` throws, the promise returned by `run()` rejects with that error.
    *
-   * @param sideEffect - The function to call with the resolved value.
+   * What `sideEffect` returns is ignored. A promise from an `async` function is
+   * not awaited, and its rejection goes unhandled, so use `bind` for an async
+   * effect: `bind((a) => AsyncIO.from(() => save(a)).as(a))`.
+   *
+   * @param sideEffect - The synchronous function to call with the resolved
+   *   value; its return is ignored.
    * @returns An `AsyncIO` that resolves to the same value as this one.
    * @example
    * import { AsyncIO } from '@b-jones-rfd/func-help'
@@ -696,6 +701,10 @@ export class AsyncIO<A> implements Monad<A> {
    * `run()` starts the block afresh. A throw in the block rejects the promise
    * `run()` returns. A plain `yield` (without `*`) binds `unknown`; use
    * `yield*`.
+   *
+   * When a yielded step rejects, the block is abandoned there: a `catch` or
+   * `finally` around the `yield*` does not run. To handle the error in the
+   * block, bind `yield* m.attempt()`.
    *
    * @typeParam A - The value the block returns.
    * @param block - A generator function that `yield*`s AsyncIOs and returns

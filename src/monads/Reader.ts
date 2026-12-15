@@ -380,6 +380,10 @@ export class Reader<in R, out A> implements Monad<A> {
    * afresh. A throw in the block is thrown from `run()`. A plain `yield`
    * (without `*`) binds `unknown`; use `yield*`.
    *
+   * When a yielded step throws, the block is abandoned there: a `catch` or
+   * `finally` around the `yield*` does not run. The error is thrown from
+   * `run()`.
+   *
    * @typeParam R - The environment; inferred from the yielded Readers.
    * @typeParam A - The value the block returns.
    * @param block - A generator function that `yield*`s Readers and returns the

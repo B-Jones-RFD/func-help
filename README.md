@@ -234,6 +234,8 @@ const broken = AsyncIO.from<number>(() => {
 await broken.run().catch((e: unknown) => console.error(e))
 ```
 
+`tap` is for synchronous side effects. It ignores what its function returns, so a promise from an `async` function is not awaited, and its rejection goes unhandled. For an async effect that keeps the value, use `bind((a) => AsyncIO.from(() => save(a)).as(a))`.
+
 `AsyncIO.fromIO(io)` lifts an `IO`, which runs each time the `AsyncIO` runs. `AsyncIO.fromExcept(except)` lifts an `Except`: a failure rejects with its `Error` itself. `AsyncIO.failed(error)` is an `AsyncIO` whose `run()` rejects with `error`, the same as `AsyncIO.fromExcept(Except.failed(error))`; no rejected promise exists until `run()`. `attempt()` turns a rejection back into data, giving an `AsyncIO<Except<A>>` whose `run()` never rejects.
 
 ```ts
@@ -486,7 +488,7 @@ checked.getOrElse(() => 0) // 0
 
 [`examples/do.ts`](examples/do.ts) is a runnable example.
 
-**Where a throw surfaces:** a throw in the block propagates from the `do` call for `Either` and `Except`, is thrown from `run()` (or `eval()`/`exec()`) for `IO`, `State` and `Reader`, and rejects the promise `run()` returns for `AsyncIO`.
+**Where a throw surfaces:** a throw in the block propagates from the `do` call for `Either` and `Except`, is thrown from `run()` (or `eval()`/`exec()`) for `IO`, `State` and `Reader`, and rejects the promise `run()` returns for `AsyncIO`. When a yielded step fails, the block is abandoned there, so a `catch` or `finally` around the `yield*` does not run. Recover on the step itself: `yield* m.catchError(…)` for `Either` and `Except`, or `yield* m.attempt()` for `IO` and `AsyncIO`, which binds an `Except`.
 
 ### Do notation for your own monad
 
@@ -525,6 +527,8 @@ const product = Do.run(Box.of, function* () {
 
 product.value // 6
 ```
+
+Your monad's `bind` must call its function at most once each time it runs. A generator can't be resumed twice from the same point, so, unlike Haskell's `do`, a block over a list, or any monad that continues more than once, gives wrong results with no error; chain `bind` by hand there.
 
 **Where a throw surfaces:** a throw in the block surfaces the way your monad surfaces a throw in `bind`.
 
