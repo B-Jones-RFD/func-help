@@ -119,7 +119,7 @@ export class IO<A> implements Monad<A> {
    * import { IO } from '@b-jones-rfd/func-help'
    *
    * const missing: IO<number> = IO.failed(new Error('missing'))
-   * missing.attempt().run().isError() // true
+   * missing.attempt().run().isFailed() // true
    */
   static failed<A = never>(error: Error): IO<A> {
     return new IO<A>(SYNC, () => {

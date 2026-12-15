@@ -160,15 +160,6 @@ describe('State.eval and State.exec', () => {
   })
 })
 
-describe('State.toFunction', () => {
-  it('returns a function that runs the computation', () => {
-    const program = State.modify<number>((n) => n * 2).map(() => 'done')
-    const f = program.toFunction()
-    expect(f(3)).toStrictEqual(['done', 6])
-    expect(f(5)).toStrictEqual(program.run(5))
-  })
-})
-
 describe('State throw behaviour', () => {
   const boom = new Error('boom')
   const thrower = (): never => {
@@ -275,12 +266,11 @@ describe('State at depth', () => {
     expect(st.run(0)).toStrictEqual([DEPTH, DEPTH])
   })
 
-  it('gives the same pair from run, eval, exec and toFunction at depth', () => {
+  it('gives the same pair from run, eval and exec at depth', () => {
     const st = countdown(DEPTH).bind(() => State.get<number>())
     expect(st.run(0)).toStrictEqual([DEPTH, DEPTH])
     expect(st.eval(0)).toBe(DEPTH)
     expect(st.exec(0)).toBe(DEPTH)
-    expect(st.toFunction()(0)).toStrictEqual([DEPTH, DEPTH])
   })
 
   it('runs a State.do block that yields DEPTH times', () => {

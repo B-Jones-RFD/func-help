@@ -50,6 +50,10 @@ export const eitherTry: Either<Error, number> = Either.tryCatch(
   effect,
   (e: unknown): Error => new Error(String(e))
 )
+export const eitherTryNamed: Either<Error, number> = Either.tryCatch<
+  Error,
+  number
+>(effect, (e: unknown): Error => new Error(String(e)))
 export const eitherChain: Either<string, string> = either
   .map((n: number): number => n * 2)
   .bind((n: number): Either<string, string> => Either.right(String(n)))
@@ -67,6 +71,18 @@ export const eitherMatch: string | number = either.match({
   left: (l: string): string => l,
   right: (r: number): number => r,
 })
+const eitherMatchInferred = either.match({
+  left: (l) => l,
+  right: (r) => r,
+})
+export const eitherMatchIsExact: Equal<
+  typeof eitherMatchInferred,
+  string | number
+> = true
+export const eitherMatchNamed: string = either.match<string>({
+  left: (l) => l,
+  right: (r) => String(r),
+})
 
 // Except
 export const except: Except<number> = Except.ok(1)
@@ -83,7 +99,7 @@ export const exceptTry: Except<number> = Except.tryCatch(
 export const exceptChain: Except<string> = except
   .map((n: number): number => n + 1)
   .bind((n: number): Except<string> => Except.ok(String(n)))
-export const exceptIsError: boolean = except.isError()
+export const exceptIsFailed: boolean = except.isFailed()
 export const exceptIsOk: boolean = except.isOk()
 export const exceptFold: string = except.fold(
   (e: Error): string => e.message,
@@ -92,6 +108,18 @@ export const exceptFold: string = except.fold(
 export const exceptMatch: string = except.match({
   failed: (e: Error): string => e.message,
   ok: (a: number): string => String(a),
+})
+const exceptMatchInferred = except.match({
+  failed: (e) => e.message,
+  ok: (a) => a,
+})
+export const exceptMatchIsExact: Equal<
+  typeof exceptMatchInferred,
+  string | number
+> = true
+export const exceptMatchNamed: string = except.match<string>({
+  failed: (e) => e.message,
+  ok: (a) => String(a),
 })
 export const exceptOrElse: number = exceptFailed.getOrElse((): number => 0)
 
@@ -122,8 +150,8 @@ export const stateChain: State<number, number> = stateModify
 export const stateRun: StatePair<number, number> = stateChain.run(0)
 export const stateEval: number = stateChain.eval(0)
 export const stateExec: number = stateChain.exec(0)
-export const stateFn: (state: number) => StatePair<number, number> =
-  stateChain.toFunction()
+export const stateFn = (state: number): StatePair<number, number> =>
+  stateChain.run(state)
 
 // Do
 export const doRun: Monad<number> = Do.run(ofIO, function* () {
@@ -250,7 +278,7 @@ export const exceptTap: Except<number> = except.tap((n: number): void => {
   void n
 })
 export const exceptFromEither: Except<number> = Except.fromEither(
-  Either.right<number, Error>(1)
+  Either.right<Error, number>(1)
 )
 export const exceptToEither: Either<Error, number> = except.toEither()
 
@@ -455,7 +483,7 @@ export const asyncIOFailedIsExact: Equal<
 export const asyncIOFailed: AsyncIO<number> = asyncIOFailedInferred
 
 const eitherJoinInferred = Either.join(
-  Either.right<Either<string, number>, string>(either)
+  Either.right<string, Either<string, number>>(either)
 )
 export const eitherJoinIsExact: Equal<
   typeof eitherJoinInferred,

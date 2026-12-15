@@ -4,7 +4,7 @@ import { Either } from '../src/index.js'
 import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const arbEither: fc.Arbitrary<Either<string, number>> = fc.oneof(
-  fc.integer().map((n) => Either.right<number, string>(n)),
+  fc.integer().map((n) => Either.right<string, number>(n)),
   fc.string().map((s) => Either.left<string, number>(s))
 )
 type View = readonly ['left', string] | readonly ['right', number]
@@ -137,7 +137,7 @@ describe('Either constructors', () => {
 describe('Either inspectors', () => {
   it('isLeft and isRight report the branch', () => {
     const left = Either.left<string, number>('e')
-    const right = Either.right<number, string>(1)
+    const right = Either.right<string, number>(1)
     expect(left.isLeft()).toBe(true)
     expect(left.isRight()).toBe(false)
     expect(right.isLeft()).toBe(false)
@@ -147,7 +147,7 @@ describe('Either inspectors', () => {
 
 describe('Either extractors', () => {
   it('swap turns a Right into a Left holding the same value', () => {
-    const swapped = Either.right<number, string>(1).swap()
+    const swapped = Either.right<string, number>(1).swap()
     expect(swapped.isLeft()).toBe(true)
     expect(swapped.swap().getOrElse(() => 0)).toBe(1)
   })
@@ -160,7 +160,7 @@ describe('Either extractors', () => {
 
   it('getOrElse returns the Right value without calling the fallback', () => {
     const fallback = vi.fn(() => 0)
-    expect(Either.right<number, string>(7).getOrElse(fallback)).toBe(7)
+    expect(Either.right<string, number>(7).getOrElse(fallback)).toBe(7)
     expect(fallback).not.toHaveBeenCalled()
   })
 
@@ -173,7 +173,7 @@ describe('Either extractors', () => {
   it('match calls only the right handler for a Right', () => {
     const left = vi.fn((l: string) => `left ${l}`)
     const right = vi.fn((r: number) => `right ${r}`)
-    expect(Either.right<number, string>(2).match({ left, right })).toBe(
+    expect(Either.right<string, number>(2).match({ left, right })).toBe(
       'right 2'
     )
     expect(right).toHaveBeenCalledWith(2)
@@ -196,11 +196,11 @@ describe('Either.bind', () => {
     n % 2 === 0 ? Either.right(n / 2) : Either.left('odd')
 
   it('chains a step on a Right', () => {
-    expect(view(Either.right<number, string>(4).bind(half))).toStrictEqual([
+    expect(view(Either.right<string, number>(4).bind(half))).toStrictEqual([
       'right',
       2,
     ])
-    expect(view(Either.right<number, string>(3).bind(half))).toStrictEqual([
+    expect(view(Either.right<string, number>(3).bind(half))).toStrictEqual([
       'left',
       'odd',
     ])
@@ -218,7 +218,7 @@ describe('Either.bind', () => {
 
 describe('Either.join', () => {
   it('flattens a Right holding a Right', () => {
-    const nested = Either.right<Either<string, number>, string>(Either.right(1))
+    const nested = Either.right<string, Either<string, number>>(Either.right(1))
     expect(view(Either.join(nested))).toStrictEqual(['right', 1])
   })
 
@@ -236,7 +236,7 @@ describe('Either.join', () => {
 
   it('gives the Left a Right holds', () => {
     const left = { code: 'inner' }
-    const nested = Either.right<Either<typeof left, number>, typeof left>(
+    const nested = Either.right<typeof left, Either<typeof left, number>>(
       Either.left(left)
     )
     expect(
@@ -256,7 +256,7 @@ describe('Either.as and Either.asUnit', () => {
     )
 
   it('replaces a Right value', () => {
-    const right = Either.right<number, string>(3)
+    const right = Either.right<string, number>(3)
     expect(raw(right.as('b'))).toStrictEqual(['right', 'b'])
     expect(raw(right.asUnit())).toStrictEqual(['right', undefined])
   })
@@ -269,7 +269,7 @@ describe('Either.as and Either.asUnit', () => {
 
   it('binds the replaced value in Either.do', () => {
     const prog = Either.do(function* () {
-      const x = yield* Either.right<number, string>(1).as('b')
+      const x = yield* Either.right<string, number>(1).as('b')
       return x
     })
     expect(raw(prog)).toStrictEqual(['right', 'b'])
@@ -285,7 +285,7 @@ describe('Either.mapLeft', () => {
 
   it('passes a Right through without calling f', () => {
     const f = vi.fn((m: string) => m.toUpperCase())
-    expect(view(Either.right<number, string>(3).mapLeft(f))).toStrictEqual([
+    expect(view(Either.right<string, number>(3).mapLeft(f))).toStrictEqual([
       'right',
       3,
     ])
@@ -310,7 +310,7 @@ describe('Either.bimap', () => {
   it('calls only onRight on a Right', () => {
     const onLeft = vi.fn((m: string) => m.length)
     const onRight = vi.fn((n: number) => n * 2)
-    const result = Either.right<number, string>(4).bimap(onLeft, onRight)
+    const result = Either.right<string, number>(4).bimap(onLeft, onRight)
     expect(
       result.fold<readonly [string, number]>(
         (l) => ['left', l],
@@ -323,15 +323,15 @@ describe('Either.bimap', () => {
 
 describe('Either.catchError', () => {
   it('passes a Right through without calling the handler', () => {
-    const handler = vi.fn(() => Either.right<number, string>(0))
+    const handler = vi.fn(() => Either.right<string, number>(0))
     expect(
-      view(Either.right<number, string>(5).catchError(handler))
+      view(Either.right<string, number>(5).catchError(handler))
     ).toStrictEqual(['right', 5])
     expect(handler).not.toHaveBeenCalled()
   })
 
   it('replaces a Left with the Right the handler returns', () => {
-    const handler = vi.fn((m: string) => Either.right<number, string>(m.length))
+    const handler = vi.fn((m: string) => Either.right<string, number>(m.length))
     expect(
       view(Either.left<string, number>('abc').catchError(handler))
     ).toStrictEqual(['right', 3])
@@ -352,7 +352,7 @@ describe('Either.catchError', () => {
 describe('Either.tap', () => {
   it('calls f with the Right value and keeps the value', () => {
     const f = vi.fn()
-    expect(view(Either.right<number, string>(7).tap(f))).toStrictEqual([
+    expect(view(Either.right<string, number>(7).tap(f))).toStrictEqual([
       'right',
       7,
     ])
@@ -373,7 +373,7 @@ describe('Either throw behaviour', () => {
   it('tap lets a throw from f propagate from the call', () => {
     const boom = new Error('boom')
     expect(() =>
-      Either.right<number, string>(1).tap(() => {
+      Either.right<string, number>(1).tap(() => {
         throw boom
       })
     ).toThrow(boom)
@@ -391,7 +391,7 @@ describe('Either throw behaviour', () => {
   it('bimap lets a throw from the function called propagate from the call', () => {
     const boom = new Error('boom')
     expect(() =>
-      Either.right<number, string>(1).bimap(
+      Either.right<string, number>(1).bimap(
         (m) => m,
         () => {
           throw boom
@@ -414,7 +414,7 @@ describe('Either throw behaviour', () => {
   it('map lets a throw from f propagate from the call', () => {
     const boom = new Error('boom')
     expect(() =>
-      Either.right<number, string>(1).map(() => {
+      Either.right<string, number>(1).map(() => {
         throw boom
       })
     ).toThrow(boom)
@@ -430,7 +430,7 @@ describe('Either throw behaviour', () => {
   it('bind lets a throw from f propagate from the call', () => {
     const boom = new Error('boom')
     expect(() =>
-      Either.right<number, string>(1).bind((): Either<string, number> => {
+      Either.right<string, number>(1).bind((): Either<string, number> => {
         throw boom
       })
     ).toThrow(boom)
@@ -552,7 +552,7 @@ describe('Either failure-side laws', () => {
         fc.func<[string], Either<string, number>>(arbEither),
         (a, h) => {
           expect(
-            view(Either.right<number, string>(a).catchError(h))
+            view(Either.right<string, number>(a).catchError(h))
           ).toStrictEqual(['right', a])
         }
       )
@@ -847,7 +847,7 @@ describe('Either.sequenceAll properties', () => {
   it('sequenceAll(xs) is sequence(xs) when every item is Right', () => {
     fc.assert(
       fc.property(fc.array(fc.integer()), (ns) => {
-        const xs = ns.map((n) => Either.right<number, string>(n))
+        const xs = ns.map((n) => Either.right<string, number>(n))
         expect(
           Either.sequenceAll(xs).fold<unknown>(
             (l) => ['left', l],
@@ -1018,7 +1018,7 @@ describe('Either helpers laws', () => {
   const arbNested: fc.Arbitrary<Either<string, Either<string, number>>> =
     fc.oneof(
       arbEither.map((inner) =>
-        Either.right<Either<string, number>, string>(inner)
+        Either.right<string, Either<string, number>>(inner)
       ),
       fc.string().map((s) => Either.left<string, Either<string, number>>(s))
     )
@@ -1053,7 +1053,7 @@ describe('Either helpers laws', () => {
         const outer = Either.left<typeof left, Either<typeof left, number>>(
           left
         )
-        const inner = Either.right<Either<typeof left, number>, typeof left>(
+        const inner = Either.right<typeof left, Either<typeof left, number>>(
           Either.left(left)
         )
         expect(leftOf(Either.join(outer))).toBe(left)

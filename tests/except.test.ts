@@ -34,7 +34,7 @@ describe('Except branch', () => {
     const result = Except.ok(error)
 
     expect(result.isOk()).toBe(true)
-    expect(result.isError()).toBe(false)
+    expect(result.isFailed()).toBe(false)
     expect(result.map((e) => e.message).getOrElse(() => 'failed')).toBe('x')
   })
 
@@ -43,7 +43,7 @@ describe('Except branch', () => {
       throw 'boom'
     })
 
-    expect(result.isError()).toBe(true)
+    expect(result.isFailed()).toBe(true)
     expect(result.isOk()).toBe(false)
     const error = result.fold(
       (e) => e,
@@ -105,7 +105,7 @@ describe('Except branch', () => {
     foreign.message = 'from another realm'
     const result = Except.failed<number>(foreign as unknown as Error)
 
-    expect(result.isError()).toBe(true)
+    expect(result.isFailed()).toBe(true)
     expect(result.isOk()).toBe(false)
     expect(
       result.fold(
@@ -194,7 +194,7 @@ describe('Except.fromNullable', () => {
   it('should return a failure from onNull for null', () => {
     const error = new Error('missing')
     const result = Except.fromNullable<number>(null, () => error)
-    expect(result.isError()).toBe(true)
+    expect(result.isFailed()).toBe(true)
     expect(
       result.fold(
         (e) => e,
@@ -206,7 +206,7 @@ describe('Except.fromNullable', () => {
   it('should return a failure from onNull for undefined', () => {
     const error = new Error('missing')
     const result = Except.fromNullable<number>(undefined, () => error)
-    expect(result.isError()).toBe(true)
+    expect(result.isFailed()).toBe(true)
     expect(
       result.fold(
         (e) => e,
@@ -247,17 +247,17 @@ describe('Except.getOrElse', () => {
   })
 })
 
-describe('Except.isError and Except.isOk', () => {
-  it('should report a success as ok and not an error', () => {
+describe('Except.isFailed and Except.isOk', () => {
+  it('should report a success as ok and not failed', () => {
     const result = Except.ok(1)
     expect(result.isOk()).toBe(true)
-    expect(result.isError()).toBe(false)
+    expect(result.isFailed()).toBe(false)
   })
 
-  it('should report a failure as an error and not ok', () => {
+  it('should report a failure as failed and not ok', () => {
     const result = Except.failed(new Error('bad'))
     expect(result.isOk()).toBe(false)
-    expect(result.isError()).toBe(true)
+    expect(result.isFailed()).toBe(true)
   })
 })
 
@@ -397,7 +397,7 @@ describe('Except.tap', () => {
 describe('Except.fromEither', () => {
   it('turns a Right into a success', () => {
     expect(
-      view(Except.fromEither(Either.right<number, Error>(4)))
+      view(Except.fromEither(Either.right<Error, number>(4)))
     ).toStrictEqual(['ok', 4])
   })
 
@@ -572,7 +572,7 @@ describe('Except.do', () => {
 describe('Except failure-side laws', () => {
   const arbHandler = fc.func<[Error], Except<number>>(arbExcept)
   const arbEitherError: fc.Arbitrary<Either<Error, number>> = fc.oneof(
-    fc.integer().map((n) => Either.right<number, Error>(n)),
+    fc.integer().map((n) => Either.right<Error, number>(n)),
     fc.string().map((s) => Either.left<Error, number>(new Error(s)))
   )
   type EitherView = readonly ['left', string] | readonly ['right', number]

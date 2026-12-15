@@ -67,8 +67,8 @@ export class Do {
    * import { Do, Either } from '@b-jones-rfd/func-help'
    *
    * const sum = Do.run(Either.of, function* () {
-   *   const a = yield* Either.right<number, string>(1) // number
-   *   const b = yield* Either.right<number, string>(2) // number
+   *   const a = yield* Either.right<string, number>(1) // number
+   *   const b = yield* Either.right<string, number>(2) // number
    *   return a + b
    * }) as Either<string, number>
    *

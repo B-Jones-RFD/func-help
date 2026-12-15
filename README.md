@@ -141,7 +141,7 @@ const label = parsePort('8080').match({
 
 // A thrown value that is not an Error is wrapped in one, with the original as its cause.
 const config = Except.tryCatch((): unknown => JSON.parse('{ not json'))
-config.isError() // true
+config.isFailed() // true
 ```
 
 `mapError` changes the `Error` (to another `Error`), `catchError` recovers from a failure with a handler that returns another `Except` of the same type, and `tap` runs a side effect on a success. `Except.fromEither` turns an `Either` whose `Left` is an `Error` into an `Except`, and `toEither()` goes back; from an `Either`, `mapLeft` can change the error to a type that isn't an `Error`, which `mapError` can't.
@@ -368,7 +368,7 @@ Either.join(nested) // Right(1)
 
 type Change = { id: number }
 const change: Change = { id: 7 }
-const lastChange = Either.right<string, AppError>('applied').as<
+const lastChange = Either.right<AppError, string>('applied').as<
   Change | undefined
 >(change) // Either<AppError, Change | undefined>
 
@@ -397,7 +397,7 @@ program.eval(0) // 'count is 2'
 program.exec(10) // 12
 ```
 
-`State.of` (Haskell's `pure`) lifts a value without touching the state, and `toFunction()` gives a `(state) => [result, state]` function that runs the computation.
+`State.of` (Haskell's `pure`) lifts a value without touching the state. Where a plain function is expected, pass `(s) => program.run(s)`.
 
 **Where a throw surfaces:** a throw in a function you pass to `map`, `bind`, `modify` or `gets` is thrown from `run()`, `eval()` or `exec()`, not from the call that built the `State`.
 
@@ -581,7 +581,7 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `Except.traverse`     | static method   | Apply `f` to each item and collect the values; the first failure stops it. Haskell's `traverse`.                            |
 | `Except.sequence`     | static method   | An array (or tuple) of `Except`s as an `Except` of an array (or tuple). Haskell's `sequence`.                               |
 | `Except.join`         | static method   | Flatten an `Except` holding an `Except`; the outer failure wins. Haskell's `join`.                                          |
-| `isError`             | instance method | `true` for a failure.                                                                                                       |
+| `isFailed`            | instance method | `true` for a failure.                                                                                                       |
 | `isOk`                | instance method | `true` for a success.                                                                                                       |
 | `map`                 | instance method | Apply `f` to a success; a failure passes through. Haskell's `fmap`.                                                         |
 | `as`                  | instance method | Replace the success value; a failure passes through. Haskell's `<$`.                                                        |
@@ -662,7 +662,6 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `run`               | instance method | Run from `initial`, returning `[result, finalState]`. Haskell's `runState`.                    |
 | `eval`              | instance method | Run from `initial`, returning the result only. Haskell's `evalState`.                          |
 | `exec`              | instance method | Run from `initial`, returning the final state only. Haskell's `execState`.                     |
-| `toFunction`        | instance method | A `(state) => [result, state]` function that runs the computation.                             |
 | `[Symbol.iterator]` | instance method | Lets `yield*` bind it in a `do` block. Not meant for spreading: `[...x]` is `[x]`.             |
 
 ### Reader
@@ -700,6 +699,15 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `AsyncEffect<A>`  | type      | An asynchronous effect: `() => Promise<A>`.                                |
 | `StatePair<S, A>` | type      | The pair a state computation produces: `[result, state]`, result first.    |
 | `Unit`            | type      | `void`: the result of an effect run only for what it does. Haskell's `()`. |
+
+## Changes in 0.8
+
+0.8.0 changes four things that 1.0 would otherwise fix in place.
+
+- **`Either.right` and `Either.tryCatch` take the Left type first**, as `Either<L, R>` does. Swap the type arguments wherever you name them: `Either.right<number, string>(1)` is now `Either.right<string, number>(1)`, and `Either.tryCatch<number, Error>(effect, onError)` is now `Either.tryCatch<Error, number>(effect, onError)`. Check every such call yourself: one whose two types both accept the value still compiles in the old order, possibly with the wrong type. `Either.right` needs both types or neither. Calls that name no types, and `Either.tryCatch` without `onError`, are unchanged.
+- **`match` has one shape on `Either` and `Except`:** `match<B, C = B>`, where `B` is what the first handler returns and `C` what the second does, and the result is `B | C`. If you named the handlers object's type on `Either#match`, name the result instead, as in `match<string>(…)`, or leave it out. On `Except#match`, handlers that return different types now give their union where one wider type was inferred before; annotate the result or name the type if you relied on that.
+- **`Except#isError` is now `isFailed`.** Rename the call.
+- **`State#toFunction` is removed.** Write `(s) => state.run(s)`.
 
 ## Changes in 0.7
 

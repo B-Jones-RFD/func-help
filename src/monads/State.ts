@@ -38,7 +38,11 @@ const BIND = 6
  * A throw in a caller-supplied function is thrown from `run()`, `eval()` or
  * `exec()`, not from the call that built the State.
  *
- * @typeParam S - The state threaded through the computation.
+ * `S` is invariant: the state is both read and written, so a State fits only
+ * where the same state type is expected. `in out` states it because TypeScript
+ * compares method parameters loosely and would otherwise allow a wider `S`.
+ *
+ * @typeParam S - The state threaded through the computation; invariant.
  * @typeParam A - The value the computation yields.
  * @category State
  * @example
@@ -54,7 +58,7 @@ const BIND = 6
  * const [result, finalState] = program.run(0)
  * // result === 2, finalState === 2
  */
-export class State<S, A> implements Monad<A> {
+export class State<in out S, out A> implements Monad<A> {
   private constructor(
     private readonly tag: number,
     private readonly a?: unknown,
@@ -303,29 +307,8 @@ export class State<S, A> implements Monad<A> {
   }
 
   /* -----------------------------------------------------------------------
-   * Extractors
+   * Reading and writing the state
    * -------------------------------------------------------------------- */
-
-  /**
-   * Return a function that runs the computation from a given state, for
-   * callers that want to run it later or pass it where a plain function is
-   * expected.
-   *
-   * Haskell's `runState` used unapplied, as a function `s -> (a, s)`.
-   *
-   * @returns A function from an initial state to `[result, finalState]`.
-   * @throws TypeError When a `bind` step returns a monad of another kind
-   *   instead of a `State`. The types rule this out; only an untyped
-   *   `Do.run`/`Do.with` or a cast can reach it.
-   * @example
-   * import { State } from '@b-jones-rfd/func-help'
-   *
-   * const step = State.modify<number>((n) => n + 1).toFunction()
-   * step(0) // [undefined, 1]
-   */
-  toFunction(): (state: S) => StatePair<S, A> {
-    return (state: S) => this.run(state)
-  }
 
   /**
    * Read the current state as the value, without changing it.

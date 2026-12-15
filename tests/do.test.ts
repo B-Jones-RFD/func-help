@@ -91,7 +91,7 @@ describe('Do with Either', () => {
     const afterLeft = vi.fn()
 
     const prog = DoEither(function* () {
-      const a: number = yield Either.right<number, string>(1)
+      const a: number = yield Either.right<string, number>(1)
       yield Either.left<string, number>('boom')
       afterLeft()
       return a
@@ -111,7 +111,7 @@ describe('Do with Either', () => {
 
     expect(() =>
       DoEither(function* () {
-        yield Either.right<number, string>(1)
+        yield Either.right<string, number>(1)
         throw error
       })
     ).toThrow(error)

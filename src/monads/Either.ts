@@ -80,20 +80,21 @@ export class Either<L, R> implements Monad<R> {
   /**
    * Wrap a value as a Right, Haskell's `Right`.
    *
-   * `R` comes first so it can be inferred from `value` while `L` is named
-   * explicitly, as in `Either.right<number, string>(1)`.
+   * The type parameters are in the order of `Either<L, R>`. Name both or
+   * neither, as in `Either.right<string, number>(1)`: naming only `L` leaves
+   * `R` at `never`, which no value fits.
    *
-   * @typeParam R - The Right type.
    * @typeParam L - The Left type; defaults to `never`.
+   * @typeParam R - The Right type; defaults to `never`.
    * @param value - The Right value.
    * @returns A Right holding `value`.
    * @example
    * import { Either } from '@b-jones-rfd/func-help'
    *
-   * const port = Either.right<number, string>(8080)
+   * const port = Either.right<string, number>(8080)
    * port.getOrElse(() => 80) // 8080
    */
-  static right<R, L = never>(value: R): Either<L, R> {
+  static right<L = never, R = never>(value: R): Either<L, R> {
     return new Either<L, R>('right', value)
   }
 
@@ -167,8 +168,8 @@ export class Either<L, R> implements Monad<R> {
    * Only a throw from `effect` is captured; if `onError` throws, the error
    * propagates from this call.
    *
+   * @typeParam L - The Left type `onError` returns.
    * @typeParam R - The type `effect` returns.
-   * @typeParam E - The Left type `onError` returns.
    * @param effect - The code that may throw.
    * @param onError - Maps the thrown value to the Left.
    * @returns A Right holding the result, or a Left holding `onError(thrown)`.
@@ -184,14 +185,14 @@ export class Either<L, R> implements Monad<R> {
    *   () => 'ok'
    * )
    */
-  static tryCatch<R, E>(
+  static tryCatch<L, R>(
     effect: () => R,
-    onError: (e: unknown) => E
-  ): Either<E, R>
-  static tryCatch<R, E>(
+    onError: (e: unknown) => L
+  ): Either<L, R>
+  static tryCatch<L, R>(
     effect: () => R,
-    onError?: (e: unknown) => E
-  ): Either<E | unknown, R> {
+    onError?: (e: unknown) => L
+  ): Either<L | unknown, R> {
     try {
       return Either.right(effect())
     } catch (e) {
@@ -252,7 +253,7 @@ export class Either<L, R> implements Monad<R> {
    * @example
    * import { Either } from '@b-jones-rfd/func-help'
    *
-   * Either.right<number, string>(3).map((n) => n * 2) // Right(6)
+   * Either.right<string, number>(3).map((n) => n * 2) // Right(6)
    * Either.left<string, number>('bad').map((n) => n * 2) // Left('bad')
    */
   map<B>(f: (r: R) => B): Either<L, B> {
@@ -302,7 +303,7 @@ export class Either<L, R> implements Monad<R> {
    * @example
    * import { Either } from '@b-jones-rfd/func-help'
    *
-   * Either.right<number, string>(3).asUnit() // Right(undefined)
+   * Either.right<string, number>(3).asUnit() // Right(undefined)
    */
   asUnit(): Either<L, Unit> {
     return this.map((): Unit => undefined)
@@ -325,8 +326,8 @@ export class Either<L, R> implements Monad<R> {
    * const half = (n: number): Either<string, number> =>
    *   n % 2 === 0 ? Either.right(n / 2) : Either.left('odd')
    *
-   * Either.right<number, string>(4).bind(half) // Right(2)
-   * Either.right<number, string>(3).bind(half) // Left('odd')
+   * Either.right<string, number>(4).bind(half) // Right(2)
+   * Either.right<string, number>(3).bind(half) // Left('odd')
    */
   bind<B>(f: (r: R) => Either<L, B>): Either<L, B> {
     return this.isRight()
@@ -354,8 +355,8 @@ export class Either<L, R> implements Monad<R> {
    * @example
    * import { Either } from '@b-jones-rfd/func-help'
    *
-   * const inner = Either.right<number, string>(1)
-   * const nested = Either.right<Either<string, number>, string>(inner)
+   * const inner = Either.right<string, number>(1)
+   * const nested = Either.right<string, Either<string, number>>(inner)
    * Either.join(nested) // Right(1)
    */
   static join<L, A>(nested: Either<L, Either<L, A>>): Either<L, A> {
@@ -376,7 +377,7 @@ export class Either<L, R> implements Monad<R> {
    * import { Either } from '@b-jones-rfd/func-help'
    *
    * const seen: number[] = []
-   * Either.right<number, string>(7).tap((n) => {
+   * Either.right<string, number>(7).tap((n) => {
    *   seen.push(n)
    * }) // Right(7), and seen is [7]
    */
@@ -405,7 +406,7 @@ export class Either<L, R> implements Monad<R> {
    *
    * Either.left<string, number>('bad port').mapLeft((m) => new Error(m))
    * // Left(Error('bad port'))
-   * Either.right<number, string>(80).mapLeft((m) => new Error(m)) // Right(80)
+   * Either.right<string, number>(80).mapLeft((m) => new Error(m)) // Right(80)
    */
   mapLeft<L2>(f: (l: L) => L2): Either<L2, R> {
     return this.isLeft()
@@ -647,7 +648,7 @@ export class Either<L, R> implements Monad<R> {
    * @example
    * import { Either } from '@b-jones-rfd/func-help'
    *
-   * Either.right<number, string>(3).getOrElse(() => 0) // 3
+   * Either.right<string, number>(3).getOrElse(() => 0) // 3
    * Either.left<string, number>('bad').getOrElse(() => 0) // 0
    * Either.left<string, number>('bad').getOrElse((e) => e.length) // 3
    */
@@ -675,23 +676,23 @@ export class Either<L, R> implements Monad<R> {
    *
    * Haskell has no counterpart; it uses `case` or `either`. Taking a handlers
    * object names each branch at the call site, and the handlers may return
-   * different types.
+   * different types. Name one type, as in `match<string>(…)`, when both
+   * handlers return it.
    *
-   * @typeParam T - The handlers object, with a `left` and a `right` function.
+   * @typeParam B - The type the `left` handler returns.
+   * @typeParam C - The type the `right` handler returns; defaults to `B`.
    * @param handlers - A `left` handler for a Left and a `right` handler for a
    *   Right.
    * @returns What the handler for this branch returns.
    * @example
    * import { Either } from '@b-jones-rfd/func-help'
    *
-   * Either.right<number, string>(3).match({
-   *   left: (e: string) => `Error: ${e}`,
-   *   right: (n: number) => n * 2,
+   * Either.right<string, number>(3).match({
+   *   left: (e) => `Error: ${e}`,
+   *   right: (n) => n * 2,
    * }) // 6, typed string | number
    */
-  match<T extends { left: (l: L) => any; right: (r: R) => any }>(
-    handlers: T
-  ): ReturnType<T['left']> | ReturnType<T['right']> {
+  match<B, C = B>(handlers: { left: (l: L) => B; right: (r: R) => C }): B | C {
     return this.isRight()
       ? handlers.right(this.value as R)
       : handlers.left(this.value as L)
@@ -755,7 +756,7 @@ export class Either<L, R> implements Monad<R> {
    * import { Either } from '@b-jones-rfd/func-help'
    *
    * Either.do(function* () {
-   *   const n = yield* Either.right<number, string>(2) // calls this method
+   *   const n = yield* Either.right<string, number>(2) // calls this method
    *   return n * 2
    * }) // Right(4)
    */

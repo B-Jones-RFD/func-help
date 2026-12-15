@@ -126,7 +126,7 @@ export class Except<A> implements Monad<A> {
    *   ports.get('https'),
    *   () => new Error('no https port')
    * )
-   * // port.isError() === true
+   * // port.isFailed() === true
    */
   static fromNullable<A>(
     value: A | null | undefined,
@@ -214,9 +214,9 @@ export class Except<A> implements Monad<A> {
    * @example
    * import { Except } from '@b-jones-rfd/func-help'
    *
-   * Except.failed(new Error('bad')).isError() // true
+   * Except.failed(new Error('bad')).isFailed() // true
    */
-  isError(): boolean {
+  isFailed(): boolean {
     return this.tag === 'failed'
   }
 
@@ -534,9 +534,12 @@ export class Except<A> implements Monad<A> {
    *
    * Haskell has no counterpart; it is `fold` with named handlers in a
    * `{ failed, ok }` object, so the call site cannot swap them by position.
+   * Unlike `fold`'s, the handlers may return different types. Name one type, as
+   * in `match<string>(…)`, when both return it.
    * If a handler throws, the error propagates from this call.
    *
-   * @typeParam B - The type both handlers return.
+   * @typeParam B - The type the `failed` handler returns.
+   * @typeParam C - The type the `ok` handler returns; defaults to `B`.
    * @param handlers - `failed` runs with the error, `ok` with the value.
    * @returns What the handler for this case returns.
    * @example
@@ -548,7 +551,10 @@ export class Except<A> implements Monad<A> {
    * })
    * // label === 'failed: bad'
    */
-  match<B>(handlers: { failed: (e: Error) => B; ok: (a: A) => B }): B {
+  match<B, C = B>(handlers: {
+    failed: (e: Error) => B
+    ok: (a: A) => C
+  }): B | C {
     return this.tag === 'failed'
       ? handlers.failed(this.value as Error)
       : handlers.ok(this.value as A)

@@ -220,7 +220,7 @@ export class AsyncIO<A> implements Monad<A> {
    *
    * const missing: AsyncIO<number> = AsyncIO.failed(new Error('missing'))
    * const result = await missing.attempt().run()
-   * result.isError() // true
+   * result.isFailed() // true
    */
   static failed<A = never>(error: Error): AsyncIO<A> {
     return new AsyncIO<A>(ASYNC, () => Promise.reject(error))

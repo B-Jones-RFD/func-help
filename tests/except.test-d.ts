@@ -23,6 +23,43 @@ describe('Except.match', () => {
     })
   })
 
+  it('should type match as the union of the handlers return types', () => {
+    const result = Except.ok(1).match({
+      failed: (e) => e.message,
+      ok: (n) => n,
+    })
+    expectTypeOf(result).toEqualTypeOf<string | number>()
+  })
+
+  it('should let match name one type for both handlers', () => {
+    const result = Except.ok(1).match<string>({
+      failed: (e) => e.message,
+      ok: (n) => String(n),
+    })
+    expectTypeOf(result).toEqualTypeOf<string>()
+  })
+
+  it('should reject a handler that does not return the named type', () => {
+    const handlers = { failed: (e: Error) => e.message, ok: (n: number) => n }
+    // @ts-expect-error ok returns a number, not the named string
+    Except.ok(1).match<string>(handlers)
+  })
+
+  it('should keep both types when the handlers return Excepts', () => {
+    const result = Except.ok(1).match({
+      failed: (e) => Except.failed(e),
+      ok: (n) => Except.ok(n),
+    })
+    expectTypeOf(result).toEqualTypeOf<Except<never> | Except<number>>()
+    expectTypeOf(result).toExtend<Except<number>>()
+
+    const named = Except.ok(1).match<Except<number>>({
+      failed: (e) => Except.failed(e),
+      ok: (n) => Except.ok(n),
+    })
+    expectTypeOf(named).toEqualTypeOf<Except<number>>()
+  })
+
   it('should reject positional handlers', () => {
     Except.ok(1).match(
       (e: Error) => e.message,
@@ -64,7 +101,7 @@ describe('Except constructors', () => {
 
   it('should type fromEither as Except of the Right type', () => {
     expectTypeOf(
-      Except.fromEither(Either.right<number, Error>(1))
+      Except.fromEither(Either.right<Error, number>(1))
     ).toEqualTypeOf<Except<number>>()
   })
 
@@ -126,8 +163,8 @@ describe('Except operations', () => {
     value.getOrElse(() => 'zero')
   })
 
-  it('should return boolean from isError and isOk', () => {
-    expectTypeOf(value.isError()).toEqualTypeOf<boolean>()
+  it('should return boolean from isFailed and isOk', () => {
+    expectTypeOf(value.isFailed()).toEqualTypeOf<boolean>()
     expectTypeOf(value.isOk()).toEqualTypeOf<boolean>()
   })
 
@@ -176,7 +213,7 @@ describe('Except.do', () => {
 
   it('rejects a block that yields an Either', () => {
     function* mixed() {
-      const n = yield* Either.right<number, string>(1)
+      const n = yield* Either.right<string, number>(1)
       return n
     }
     // @ts-expect-error an Except.do block may only yield Excepts

@@ -14,6 +14,19 @@ describe('Either.tryCatch', () => {
     )
     expectTypeOf(result).toEqualTypeOf<Either<string, number>>()
   })
+
+  it('should take the Left type first with onError', () => {
+    const effect = () => 1
+    const onError = (e: unknown) => String(e)
+    expectTypeOf(
+      Either.tryCatch<string, number>(effect, onError)
+    ).toEqualTypeOf<Either<string, number>>()
+    expectTypeOf(Either.tryCatch<number>(effect)).toEqualTypeOf<
+      Either<unknown, number>
+    >()
+    // @ts-expect-error the Left type comes first, as in Either<L, R>
+    Either.tryCatch<number, string>(effect, onError)
+  })
 })
 
 describe('Either constructors', () => {
@@ -23,6 +36,21 @@ describe('Either constructors', () => {
 
   it('should type right with a never Left by default', () => {
     expectTypeOf(Either.right(1)).toEqualTypeOf<Either<never, number>>()
+  })
+
+  it('should take the Left type first in right', () => {
+    expectTypeOf(Either.right<string, number>(1)).toEqualTypeOf<
+      Either<string, number>
+    >()
+    // @ts-expect-error the Left type comes first, so 1 is not a string
+    Either.right<number, string>(1)
+    // @ts-expect-error naming only the Left leaves the Right at never
+    Either.right<string>('a')
+  })
+
+  it('should infer right from its context', () => {
+    const e: Either<string, number> = Either.right(1)
+    expectTypeOf(e).toEqualTypeOf<Either<string, number>>()
   })
 
   it('should type of as Either<never, R>', () => {
@@ -36,8 +64,28 @@ describe('Either constructors', () => {
   })
 })
 
+describe('Either.isLeft and Either.isRight', () => {
+  const e = Either.fromNullable(1 as number | null, () => 'missing')
+
+  it('should narrow the Right to never where isLeft is true', () => {
+    if (e.isLeft()) {
+      expectTypeOf(e).toEqualTypeOf<Either<string, never>>()
+    } else {
+      expectTypeOf(e).toEqualTypeOf<Either<string, number>>()
+    }
+  })
+
+  it('should narrow the Left to never where isRight is true', () => {
+    if (e.isRight()) {
+      expectTypeOf(e).toEqualTypeOf<Either<never, number>>()
+    } else {
+      expectTypeOf(e).toEqualTypeOf<Either<string, number>>()
+    }
+  })
+})
+
 describe('Either operations', () => {
-  const e = Either.right<number, string>(1)
+  const e = Either.right<string, number>(1)
 
   it('should type map with the new Right type', () => {
     expectTypeOf(e.map((n) => String(n))).toEqualTypeOf<
@@ -47,7 +95,7 @@ describe('Either operations', () => {
 
   it('should type bind with the new Right type', () => {
     expectTypeOf(
-      e.bind((n) => Either.right<boolean, string>(n > 0))
+      e.bind((n) => Either.right<string, boolean>(n > 0))
     ).toEqualTypeOf<Either<string, boolean>>()
   })
 
@@ -76,13 +124,37 @@ describe('Either operations', () => {
     expectTypeOf(result).toEqualTypeOf<number | string>()
   })
 
+  it('should type the handler parameters of match from the Either', () => {
+    const result = e.match({
+      left: (l) => {
+        expectTypeOf(l).toEqualTypeOf<string>()
+        return l.length
+      },
+      right: (r) => {
+        expectTypeOf(r).toEqualTypeOf<number>()
+        return String(r)
+      },
+    })
+    expectTypeOf(result).toEqualTypeOf<number | string>()
+  })
+
+  it('should type match as one type when both handlers return it', () => {
+    const result = e.match({ left: (l) => l, right: (r) => String(r) })
+    expectTypeOf(result).toEqualTypeOf<string>()
+  })
+
+  it('should let match name one type for both handlers', () => {
+    const result = e.match<string>({ left: (l) => l, right: (r) => String(r) })
+    expectTypeOf(result).toEqualTypeOf<string>()
+  })
+
   it('should type tap as the same Either', () => {
     expectTypeOf(e.tap(() => {})).toEqualTypeOf<Either<string, number>>()
   })
 })
 
 describe('Either failure side', () => {
-  const e = Either.right<number, string>(1)
+  const e = Either.right<string, number>(1)
 
   it('should type mapLeft with the new Left type', () => {
     expectTypeOf(e.mapLeft((l) => l.length)).toEqualTypeOf<
@@ -151,7 +223,7 @@ describe('Either.do', () => {
 
   it('binds unknown for a plain yield', () => {
     Either.do(function* () {
-      const n = yield Either.right<number, string>(1)
+      const n = yield Either.right<string, number>(1)
       expectTypeOf(n).toEqualTypeOf<unknown>()
       return n
     })
@@ -197,8 +269,8 @@ describe('Either.sequence and Either.traverse', () => {
   })
 
   it('should give the union of the Lefts', () => {
-    const port = Either.right<number, string>(1)
-    const ok = Either.right<boolean, HostError>(true)
+    const port = Either.right<string, number>(1)
+    const ok = Either.right<HostError, boolean>(true)
     expectTypeOf(Either.sequence([port, ok])).toEqualTypeOf<
       Either<string | HostError, [number, boolean]>
     >()
@@ -222,7 +294,7 @@ describe('Either.sequence and Either.traverse', () => {
     const result = Either.traverse(['1'], (s, i) => {
       expectTypeOf(s).toEqualTypeOf<string>()
       expectTypeOf(i).toEqualTypeOf<number>()
-      return Either.right<number, string>(Number(s))
+      return Either.right<string, number>(Number(s))
     })
     expectTypeOf(result).toEqualTypeOf<Either<string, number[]>>()
   })
@@ -248,8 +320,8 @@ describe('Either.sequenceAll', () => {
   })
 
   it('should give an array of the union of the Lefts', () => {
-    const port = Either.right<number, string>(1)
-    const ok = Either.right<boolean, HostError>(true)
+    const port = Either.right<string, number>(1)
+    const ok = Either.right<HostError, boolean>(true)
     const name = Either.right<string, string>('a')
     expectTypeOf(Either.sequenceAll([port, ok])).toEqualTypeOf<
       Either<(string | HostError)[], [number, boolean]>
@@ -314,9 +386,9 @@ describe('Either.sequenceAll with bimap', () => {
   type Form = { name: string; age: number; email: string }
 
   it('types the tuple for build and the Left array for merge', () => {
-    const name = Either.right<string, FieldError>('Ada')
-    const age = Either.right<number, FieldError>(36)
-    const email = Either.right<string, FieldError>('ada@example.com')
+    const name = Either.right<FieldError, string>('Ada')
+    const age = Either.right<FieldError, number>(36)
+    const email = Either.right<FieldError, string>('ada@example.com')
     const result = Either.sequenceAll([name, age, email]).bimap(
       (errors): MergedError => {
         expectTypeOf(errors).toEqualTypeOf<FieldError[]>()
@@ -388,14 +460,14 @@ describe('Either helper types', () => {
   })
 
   it('should type asUnit as Either<L, Unit>', () => {
-    expectTypeOf(Either.right<number, string>(1).asUnit()).toEqualTypeOf<
+    expectTypeOf(Either.right<string, number>(1).asUnit()).toEqualTypeOf<
       Either<string, Unit>
     >()
   })
 
   it('should bind the value type of as in Either.do', () => {
     Either.do(function* () {
-      const s = yield* Either.right<number, string>(1).as('x')
+      const s = yield* Either.right<string, number>(1).as('x')
       expectTypeOf(s).toEqualTypeOf<string>()
       return s
     })

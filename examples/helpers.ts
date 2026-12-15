@@ -66,7 +66,7 @@ for (const cmd of ['save', 'undo', '']) {
 // in place of .map((): Change | undefined => change).
 type Change = { id: number; label: string }
 const change: Change = { id: 7, label: 'rename' }
-const applied = Either.right<string, AppError>('applied')
+const applied = Either.right<AppError, string>('applied')
 const lastChange: Either<AppError, Change | undefined> = applied.as<
   Change | undefined
 >(change)

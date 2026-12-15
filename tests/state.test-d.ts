@@ -50,12 +50,6 @@ describe('State operations', () => {
     expectTypeOf(st.eval({ count: 0 })).toEqualTypeOf<number>()
     expectTypeOf(st.exec({ count: 0 })).toEqualTypeOf<S>()
   })
-
-  it('toFunction returns the state function', () => {
-    expectTypeOf(st.toFunction()).toEqualTypeOf<
-      (state: S) => StatePair<S, number>
-    >()
-  })
 })
 
 describe('State variance', () => {
