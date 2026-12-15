@@ -391,7 +391,11 @@ export class State<in out S, out A> implements Monad<A> {
    *
    * Each `yield* m` runs `m` against the state the previous step left and
    * binds its value, typed with no annotation. The state type `S` is inferred
-   * from the States the block yields, and every one must share it. Nothing in
+   * from the States the block yields, and every one must share it.
+   * `State.of(1)` names no state type, so beside other States write it out:
+   * `State.of<number, number>(1)`.
+   *
+   * Nothing in
    * the block runs until `run()`, `eval()` or `exec()`, and every run starts
    * the block afresh. A throw in the block is thrown from that call. A plain
    * `yield` (without `*`) binds `unknown`; use `yield*`.

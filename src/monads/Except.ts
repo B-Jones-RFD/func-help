@@ -91,7 +91,9 @@ export class Except<A> implements Monad<A> {
   }
 
   /**
-   * Lift a value into an ok `Except`; the `Monad` interface's name for `ok`.
+   * Lift a value into an ok `Except`; the same as `ok`.
+   *
+   * This is Haskell's `pure`, under the name every type in this package shares.
    *
    * @typeParam A - The ok value type.
    * @param value - The successful value.
@@ -112,6 +114,9 @@ export class Except<A> implements Monad<A> {
    * `onNull` is a thunk so the error, and its stack trace, is built only when
    * the value is absent.
    * If `onNull` throws, the error propagates from this call.
+   *
+   * Haskell's base has no counterpart. The nearest is `maybeToRight` (the
+   * `either` package), which takes a `Maybe`.
    *
    * @typeParam A - The value type when present.
    * @param value - The value that may be `null` or `undefined`.
@@ -137,7 +142,8 @@ export class Except<A> implements Monad<A> {
   /**
    * Run `effect` and capture a throw from it as a failed `Except`.
    *
-   * This is the bridge from throwing code; no other member captures throws.
+   * Haskell has no counterpart: it is the bridge from code that throws into
+   * `Except`; no other member captures throws.
    * Without `onError`, a thrown value that is not an Error is wrapped in one,
    * with the original kept as its `cause`; if the value can't be turned into
    * a string, the message is `'Non-Error value thrown'`.
@@ -207,6 +213,8 @@ export class Except<A> implements Monad<A> {
   /**
    * Report whether this `Except` failed.
    *
+   * This is Haskell's `isLeft` (Data.Either), named to pair with `failed`.
+   *
    * It does not narrow the type; use `fold` or `match` to reach the error.
    *
    * @returns `true` if this `Except` is failed.
@@ -221,6 +229,8 @@ export class Except<A> implements Monad<A> {
 
   /**
    * Report whether this `Except` is ok.
+   *
+   * This is Haskell's `isRight` (Data.Either), named to pair with `ok`.
    *
    * It does not narrow the type; use `fold` or `match` to reach the value.
    *
@@ -243,6 +253,8 @@ export class Except<A> implements Monad<A> {
    *
    * If `f` throws, the error propagates from this call; it is not captured as a
    * failure (use `tryCatch` for that).
+   *
+   * This is Haskell's `fmap`, named `map` after `Array.prototype.map`.
    *
    * @typeParam B - The new ok value type.
    * @param f - The function to apply to the ok value.

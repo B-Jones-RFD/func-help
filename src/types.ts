@@ -20,7 +20,8 @@
  */
 export interface Monad<T> {
   /**
-   * Transforms the carried value, keeping the monad's context.
+   * Transforms the carried value, keeping the monad's context. Haskell's
+   * `fmap`.
    *
    * @typeParam U - The type `f` returns.
    * @param f - Applied to the carried value.
@@ -44,6 +45,9 @@ export interface Monad<T> {
  * No signature in the package requires it; it is offered so callers can
  * name an effect before handing it to `IO`.
  *
+ * Haskell has no counterpart: there, an effect that has not run is already an
+ * `IO a`.
+ *
  * @typeParam A - The value the effect produces.
  * @category IO
  * @example
@@ -58,6 +62,8 @@ export type Effect<A> = () => A
  *
  * A thunk rather than a `Promise`, because a promise has already started its
  * work; the thunk lets `AsyncIO` decide when it runs.
+ *
+ * Haskell has no counterpart, as for `Effect`.
  *
  * @typeParam A - The value the promise resolves to.
  * @category AsyncIO

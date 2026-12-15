@@ -88,6 +88,10 @@ export class IO<A> implements Monad<A> {
    *
    * If `effect` throws, the error is thrown from `run()`.
    *
+   * Haskell has no counterpart, because its side effects are `IO` values
+   * already. A JavaScript effect has to be wrapped in a function to keep it
+   * from running.
+   *
    * @typeParam A - The value the effect produces.
    * @param effect - The side effect to defer.
    * @returns An `IO` that calls `effect` each time it is run.

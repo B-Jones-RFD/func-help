@@ -132,6 +132,8 @@ export class AsyncIO<A> implements Monad<A> {
    * If `effect` throws synchronously or its promise rejects, the promise
    * `run()` returns rejects with that error.
    *
+   * Haskell has no counterpart, as for `IO.from`.
+   *
    * @param effect - The async side effect to defer until `run()`.
    * @returns An `AsyncIO` that calls `effect` each time it is run.
    * @typeParam A - The value `effect` resolves to.
@@ -250,6 +252,9 @@ export class AsyncIO<A> implements Monad<A> {
    * later instead of at once, so deep recursion through `mapConcurrently`
    * can't overflow the stack.
    *
+   * Haskell has no safe equivalent, as for `IO#run`: the nearest function is
+   * `unsafePerformIO`, so call `run()` only at the program's edge.
+   *
    * @returns A promise of the effect's result.
    * @throws TypeError Never thrown: the returned promise rejects with it when a
    *   `bind` step returns a monad of another kind instead of an `AsyncIO`, or
@@ -345,6 +350,8 @@ export class AsyncIO<A> implements Monad<A> {
    * If `f` throws, the promise returned by `run()` rejects with that error.
    * If `f` returns a promise, it is awaited, but the type still says
    * `AsyncIO<Promise<B>>`; use `bind` with `AsyncIO.from` for an async step.
+   *
+   * This is Haskell's `fmap`, named `map` after `Array.prototype.map`.
    *
    * @param f - The function to apply to the resolved value.
    * @returns An `AsyncIO` that resolves to `f` of this one's value.
@@ -461,6 +468,9 @@ export class AsyncIO<A> implements Monad<A> {
    * What `sideEffect` returns is ignored. A promise from an `async` function is
    * not awaited, and its rejection goes unhandled, so use `bind` for an async
    * effect: `bind((a) => AsyncIO.from(() => save(a)).as(a))`.
+   *
+   * Haskell has no direct counterpart; the nearest is
+   * `io >>= \a -> f a >> pure a`.
    *
    * @param sideEffect - The synchronous function to call with the resolved
    *   value; its return is ignored.

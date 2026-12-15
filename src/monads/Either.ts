@@ -122,6 +122,9 @@ export class Either<L, R> implements Monad<R> {
    *
    * `onNull` is a thunk so the Left is only built when it is needed.
    *
+   * Haskell's base has no counterpart. The nearest is `maybeToRight` (the
+   * `either` package), which takes a `Maybe`.
+   *
    * @typeParam L - The Left type `onNull` returns.
    * @typeParam R - The non-null value type.
    * @param value - The value that may be `null` or `undefined`.
@@ -206,6 +209,8 @@ export class Either<L, R> implements Monad<R> {
   /**
    * Test whether this is a Left.
    *
+   * This is Haskell's `isLeft` (Data.Either).
+   *
    * It is a type guard, so the Right type narrows to `never` in the true
    * branch.
    *
@@ -222,6 +227,8 @@ export class Either<L, R> implements Monad<R> {
 
   /**
    * Test whether this is a Right.
+   *
+   * This is Haskell's `isRight` (Data.Either).
    *
    * It is a type guard, so the Left type narrows to `never` in the true
    * branch.
@@ -245,6 +252,8 @@ export class Either<L, R> implements Monad<R> {
    * Apply `f` to the Right value; a Left passes through unchanged.
    * If `f` throws, the error propagates from this call; it is not captured as a
    * Left (use `tryCatch` for that).
+   *
+   * This is Haskell's `fmap`, named `map` after `Array.prototype.map`.
    *
    * @typeParam B - The new Right type.
    * @param f - The function to apply to the Right value.
@@ -657,6 +666,9 @@ export class Either<L, R> implements Monad<R> {
 
   /**
    * Swap Left and Right branches.
+   *
+   * Haskell's base has no counterpart. The `either` package calls it
+   * `swapEither`.
    *
    * @returns A Right holding the Left value, or a Left holding the Right value.
    * @example
