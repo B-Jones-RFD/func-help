@@ -276,6 +276,74 @@ describe('Except.sequence and Except.traverse', () => {
     // @ts-expect-error every item must be an Except
     Except.sequence([Either.right(1)])
   })
+
+  it('should fit an inline failure to a declared result type', () => {
+    const e = new Error('x')
+    const tuple: Except<[number, string]> = Except.sequence([
+      Except.ok(1),
+      Except.failed(e),
+    ])
+    const array: Except<number[]> = Except.sequence([
+      Except.ok(1),
+      Except.failed(e),
+    ])
+    const declared = (): Except<[number, string]> =>
+      Except.sequence([Except.ok(1), Except.failed(e)])
+    expectTypeOf(tuple).toEqualTypeOf<Except<[number, string]>>()
+    expectTypeOf(array).toEqualTypeOf<Except<number[]>>()
+    expectTypeOf(declared).returns.toEqualTypeOf<Except<[number, string]>>()
+  })
+
+  it('should keep an optional item optional', () => {
+    const items: [Except<number>, Except<string>?] = [Except.ok(1)]
+    expectTypeOf(Except.sequence(items)).toEqualTypeOf<
+      Except<[number, string?]>
+    >()
+  })
+
+  it('should accept a type argument that names the values', () => {
+    const named: Except<[number, string]> = Except.sequence<[number, string]>([
+      Except.ok(1),
+      Except.failed(new Error('x')),
+    ])
+    void named
+  })
+
+  it('should reject an optional item that is not an Except', () => {
+    const items: [Except<number>, Either<string, string>?] = [Except.ok(1)]
+    // @ts-expect-error an optional item must be an Except too
+    Except.sequence(items)
+  })
+
+  it('should reject an item that is or may be undefined', () => {
+    // @ts-expect-error undefined is not an Except
+    Except.sequence([Except.ok(1), undefined])
+    const maybe = {} as Except<number> | undefined
+    // @ts-expect-error the item may be undefined
+    Except.sequence([Except.ok(1), maybe])
+  })
+
+  it('should reject a wrong value beside an inline failure', () => {
+    // @ts-expect-error the value is a number, not a string
+    const wrong: Except<string[]> = Except.sequence([
+      Except.ok(1),
+      Except.failed(new Error('x')),
+    ])
+    void wrong
+  })
+
+  it('should fit an object with a method when its type is named', () => {
+    type User = { name: string; greet(): string }
+    const users: Except<User[]> = Except.sequence([
+      Except.ok<User>({
+        name: 'Ada',
+        greet() {
+          return this.name
+        },
+      }),
+    ])
+    expectTypeOf(users).toEqualTypeOf<Except<User[]>>()
+  })
 })
 
 describe('Except helper types', () => {

@@ -325,6 +325,87 @@ describe('Either.sequence and Either.traverse', () => {
     // @ts-expect-error every item must be an Either
     Either.sequence([Except.ok(1)])
   })
+
+  it('should fit inline items to a declared result type', () => {
+    const tuple: Either<string, [number, string]> = Either.sequence([
+      Either.right(1),
+      Either.left('x'),
+    ])
+    const array: Either<string, number[]> = Either.sequence([
+      Either.right(1),
+      Either.left('x'),
+    ])
+    const rights: Either<string, [number, string]> = Either.sequence([
+      Either.right(1),
+      Either.right('a'),
+    ])
+    const declared = (): Either<string | HostError, [number, string]> =>
+      Either.sequence([Either.left('x'), Either.left(new HostError())])
+    expectTypeOf(tuple).toEqualTypeOf<Either<string, [number, string]>>()
+    expectTypeOf(array).toEqualTypeOf<Either<string, number[]>>()
+    expectTypeOf(rights).toEqualTypeOf<Either<string, [number, string]>>()
+    expectTypeOf(declared).returns.toEqualTypeOf<
+      Either<string | HostError, [number, string]>
+    >()
+  })
+
+  it('should keep an optional item optional', () => {
+    const items: [Either<string, number>, Either<HostError, string>?] = [
+      Either.right(1),
+    ]
+    expectTypeOf(Either.sequence(items)).toEqualTypeOf<
+      Either<string | HostError, [number, string?]>
+    >()
+  })
+
+  it('should accept a type argument that names the values', () => {
+    const named: Either<string, [number, string]> = Either.sequence<
+      [number, string]
+    >([Either.right(1), Either.left('x')])
+    void named
+  })
+
+  it('should reject an optional item that is not an Either', () => {
+    const items: [Either<string, number>, Except<string>?] = [Either.right(1)]
+    // @ts-expect-error an optional item must be an Either too
+    Either.sequence(items)
+  })
+
+  it('should reject an item that is or may be undefined', () => {
+    // @ts-expect-error undefined is not an Either
+    Either.sequence([Either.right(1), undefined])
+    const maybe = {} as Either<string, number> | undefined
+    // @ts-expect-error the item may be undefined
+    Either.sequence([Either.right(1), maybe])
+  })
+
+  it('should reject an inline item of the wrong type', () => {
+    // @ts-expect-error the Left is a number, not a string
+    const left: Either<string, number[]> = Either.sequence([
+      Either.right(1),
+      Either.left(3),
+    ])
+    void left
+    // @ts-expect-error the Right is a string, not a number
+    const right: Either<string, number[]> = Either.sequence([
+      Either.right('a'),
+      Either.left('x'),
+    ])
+    void right
+  })
+
+  it('should fit an object with a method when its type is named', () => {
+    type User = { name: string; greet(): string }
+    const users: Either<string, User[]> = Either.sequence([
+      Either.right<never, User>({
+        name: 'Ada',
+        greet() {
+          return this.name
+        },
+      }),
+    ])
+    expectTypeOf(users).toEqualTypeOf<Either<string, User[]>>()
+  })
 })
 
 describe('Either.sequenceAll', () => {
@@ -381,6 +462,87 @@ describe('Either.sequenceAll', () => {
   it('should reject an array holding something other than an Either', () => {
     // @ts-expect-error every item must be an Either
     Either.sequenceAll([Except.ok(1)])
+  })
+
+  it('should fit inline items to a declared result type', () => {
+    const tuple: Either<string[], [number, string]> = Either.sequenceAll([
+      Either.right(1),
+      Either.left('x'),
+    ])
+    const array: Either<string[], number[]> = Either.sequenceAll([
+      Either.right(1),
+      Either.left('x'),
+    ])
+    const rights: Either<string[], [number, string]> = Either.sequenceAll([
+      Either.right(1),
+      Either.right('a'),
+    ])
+    const declared = (): Either<(string | HostError)[], [number, string]> =>
+      Either.sequenceAll([Either.left('x'), Either.left(new HostError())])
+    expectTypeOf(tuple).toEqualTypeOf<Either<string[], [number, string]>>()
+    expectTypeOf(array).toEqualTypeOf<Either<string[], number[]>>()
+    expectTypeOf(rights).toEqualTypeOf<Either<string[], [number, string]>>()
+    expectTypeOf(declared).returns.toEqualTypeOf<
+      Either<(string | HostError)[], [number, string]>
+    >()
+  })
+
+  it('should keep an optional item optional', () => {
+    const items: [Either<string, number>, Either<HostError, string>?] = [
+      Either.right(1),
+    ]
+    expectTypeOf(Either.sequenceAll(items)).toEqualTypeOf<
+      Either<(string | HostError)[], [number, string?]>
+    >()
+  })
+
+  it('should accept a type argument that names the values', () => {
+    const named: Either<string[], [number, string]> = Either.sequenceAll<
+      [number, string]
+    >([Either.right(1), Either.left('x')])
+    void named
+  })
+
+  it('should reject an optional item that is not an Either', () => {
+    const items: [Either<string, number>, Except<string>?] = [Either.right(1)]
+    // @ts-expect-error an optional item must be an Either too
+    Either.sequenceAll(items)
+  })
+
+  it('should reject an item that is or may be undefined', () => {
+    // @ts-expect-error undefined is not an Either
+    Either.sequenceAll([Either.right(1), undefined])
+    const maybe = {} as Either<string, number> | undefined
+    // @ts-expect-error the item may be undefined
+    Either.sequenceAll([Either.right(1), maybe])
+  })
+
+  it('should reject an inline item of the wrong type', () => {
+    // @ts-expect-error the Left is a number, not a string
+    const left: Either<string[], number[]> = Either.sequenceAll([
+      Either.right(1),
+      Either.left(3),
+    ])
+    void left
+    // @ts-expect-error the Right is a string, not a number
+    const right: Either<string[], number[]> = Either.sequenceAll([
+      Either.right('a'),
+      Either.left('x'),
+    ])
+    void right
+  })
+
+  it('should fit an object with a method when its type is named', () => {
+    type User = { name: string; greet(): string }
+    const users: Either<string[], User[]> = Either.sequenceAll([
+      Either.right<never, User>({
+        name: 'Ada',
+        greet() {
+          return this.name
+        },
+      }),
+    ])
+    expectTypeOf(users).toEqualTypeOf<Either<string[], User[]>>()
   })
 })
 

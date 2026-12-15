@@ -3,10 +3,11 @@
  * monads, for the tuple-aware `sequence`, `sequenceAll` and `concurrently`
  * signatures. Not exported from the package.
  *
- * Each is a conditional on a naked type parameter, so it distributes over a
- * union: for an array of `Either<string, number> | Either<Error, string>`,
- * `LeftOf` gives `string | Error`, the union of every element's Left. Written
- * inline on `T[number]`, the conditional would not distribute.
+ * `LeftOf`, `RightOf` and `ValueOf` are each a conditional on a naked type
+ * parameter, so they distribute over a union: for an array of
+ * `Either<string, number> | Either<Error, string>`, `LeftOf` gives
+ * `string | Error`, the union of every element's Left. Written inline on
+ * `T[number]`, the conditional would not distribute.
  *
  * @module
  */
@@ -25,20 +26,38 @@ import type { IO } from '../monads/IO.js'
  * because a constraint is the contextual type of each element: an inline
  * `Either.right(1)` would then infer its Left from it as `any`. Here the
  * elements infer on their own (`Either<never, number>`).
+ *
+ * An element is `unknown` where the result's type is declared, and then an
+ * inline element infers from what is required here. That is
+ * `Either<never, never>`, because `Either<unknown, unknown>` would make
+ * `Either.right(1)` an `Either<unknown, number>`, which doesn't fit the
+ * declared type. `any` would fit too, but would let through a value of the
+ * wrong type, such as `Either.left(3)` where the Left is declared `string`.
+ *
+ * Any other element keeps `Either<unknown, unknown>`. That accepts a tuple
+ * with an optional item, whose type includes `undefined`, and a type
+ * argument that names the values; `never` would reject both.
  */
 export type Eithers<T> = {
   readonly [K in keyof T]: T[K] extends Either<any, any>
     ? T[K]
-    : Either<unknown, unknown>
+    : unknown extends T[K]
+      ? Either<never, never>
+      : Either<unknown, unknown>
 }
 
 /**
  * The parameter type of `Except.sequence`, as `Eithers` is for
  * `Either.sequence`: an inline `Except.failed(e)` would otherwise infer its
- * value type from a `readonly Except<any>[]` constraint as `any`.
+ * value type from a `readonly Except<any>[]` constraint as `any`. It picks
+ * between `Except<never>` and `Except<unknown>` for the reasons given there.
  */
 export type Excepts<T> = {
-  readonly [K in keyof T]: T[K] extends Except<any> ? T[K] : Except<unknown>
+  readonly [K in keyof T]: T[K] extends Except<any>
+    ? T[K]
+    : unknown extends T[K]
+      ? Except<never>
+      : Except<unknown>
 }
 
 /**
@@ -48,7 +67,8 @@ export type Excepts<T> = {
  *
  * The fallback is `IO<never>`, not `IO<unknown>`, because where the result's
  * type is declared it is what an inline element infers from: `IO.failed(e)`
- * would become `IO<unknown>`, which doesn't fit the declared type.
+ * would become `IO<unknown>`, which doesn't fit the declared type. Unlike
+ * `Excepts`, it rejects a tuple with an optional item.
  */
 export type IOs<T> = {
   readonly [K in keyof T]: T[K] extends IO<any> ? T[K] : IO<never>

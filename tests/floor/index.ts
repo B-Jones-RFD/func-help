@@ -332,6 +332,19 @@ export const eitherSequence: Either<string | HostError, [number, string]> =
 const eitherList: Either<string, number>[] = [either, eitherLeft]
 export const eitherSequenceArray: Either<string, number[]> =
   Either.sequence(eitherList)
+export const eitherSequenceLeftDeclared: Either<string, [number, string]> =
+  Either.sequence([Either.right(1), Either.left('failed')])
+export const eitherSequenceRightsDeclared: Either<string, [number, string]> =
+  Either.sequence([Either.right(1), Either.right('a')])
+declare const eitherOptional: [
+  Either<string, number>,
+  Either<HostError, string>?,
+]
+const eitherSequenceOptionalInferred = Either.sequence(eitherOptional)
+export const eitherSequenceOptionalIsExact: Equal<
+  typeof eitherSequenceOptionalInferred,
+  Either<string | HostError, [number, string?]>
+> = true
 const eitherSequenceAllInferred = Either.sequenceAll([
   parsePort('80'),
   lookupHost(80),
@@ -357,6 +370,13 @@ export const eitherSequenceAllArrayIsExact: Equal<
   typeof eitherSequenceAllArrayInferred,
   Either<string[], number[]>
 > = true
+export const eitherSequenceAllLeftDeclared: Either<string[], [number, string]> =
+  Either.sequenceAll([Either.right(1), Either.left('failed')])
+const eitherSequenceAllOptionalInferred = Either.sequenceAll(eitherOptional)
+export const eitherSequenceAllOptionalIsExact: Equal<
+  typeof eitherSequenceAllOptionalInferred,
+  Either<(string | HostError)[], [number, string?]>
+> = true
 
 export const exceptTraverse: Except<number[]> = Except.traverse(
   [1, 2],
@@ -366,6 +386,23 @@ export const exceptSequence: Except<[number, string]> = Except.sequence([
   except,
   Except.ok('a'),
 ])
+export const exceptSequenceFailedDeclared: Except<[number, string]> =
+  Except.sequence([Except.ok(1), Except.failed(new Error('failed'))])
+type Greeter = { name: string; greet(): string }
+export const exceptSequenceMethodNamed: Except<Greeter[]> = Except.sequence([
+  Except.ok<Greeter>({
+    name: 'Ada',
+    greet() {
+      return this.name
+    },
+  }),
+])
+declare const exceptOptional: [Except<number>, Except<string>?]
+const exceptSequenceOptionalInferred = Except.sequence(exceptOptional)
+export const exceptSequenceOptionalIsExact: Equal<
+  typeof exceptSequenceOptionalInferred,
+  Except<[number, string?]>
+> = true
 
 export const ioTraverse: IO<number[]> = IO.traverse(
   [1, 2],
