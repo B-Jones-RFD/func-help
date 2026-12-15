@@ -9,7 +9,7 @@ import type { Monad, Unit } from '../types.js'
 import { Do } from '../utils/Do.js'
 import { Except } from './Except.js'
 import { toError } from '../utils/toError.js'
-import type { ValueOf } from '../utils/typeOf.js'
+import type { IOs, ValueOf } from '../utils/typeOf.js'
 
 // The kinds of step an IO is built from. `run` walks them in a loop, so a
 // chain of any depth runs without one stack frame per step. Every kind from
@@ -461,7 +461,9 @@ export class IO<A> implements Monad<A> {
    *
    * This is Haskell's `sequence` (Data.Traversable). A tuple gives a tuple:
    * `[IO<number>, IO<string>]` gives `IO<[number, string]>`, with no
-   * `as const`. An array gives an array.
+   * `as const`. An array gives an array. An inline `IO.failed(e)` gives
+   * `never` at its position; name the type, as in `IO.failed<string>(e)`, to
+   * give it one.
    *
    * @typeParam T - The array or tuple of `IO`s.
    * @param items - The `IO`s, in order.
@@ -473,10 +475,11 @@ export class IO<A> implements Monad<A> {
    * const both = IO.sequence([IO.of('localhost'), IO.from(() => 8080)])
    * both.run() // ['localhost', 8080], typed [string, number]
    */
-  static sequence<const T extends readonly IO<any>[]>(
-    items: T
+  static sequence<const T extends readonly unknown[]>(
+    items: IOs<T>
   ): IO<{ -readonly [K in keyof T]: ValueOf<T[K]> }> {
-    return IO.traverse(items, (m) => m) as unknown as IO<{
+    const ios = items as unknown as readonly IO<unknown>[]
+    return IO.traverse(ios, (m) => m) as unknown as IO<{
       -readonly [K in keyof T]: ValueOf<T[K]>
     }>
   }

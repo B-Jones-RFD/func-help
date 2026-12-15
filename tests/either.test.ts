@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
-import { Either } from '../src/index.js'
-import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import { Do, Either, Except } from '../src/index.js'
+import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const arbEither: fc.Arbitrary<Either<string, number>> = fc.oneof(
   fc.integer().map((n) => Either.right<string, number>(n)),
@@ -490,6 +490,102 @@ describe('Either.do', () => {
         throw boom
       })
     ).toThrow(boom)
+  })
+})
+
+describe('Either.do at depth', () => {
+  it('runs a loop that yields DEPTH times', () => {
+    const result = Either.do(function* () {
+      let sum = 0
+      for (let i = 0; i < DEPTH; i++)
+        sum += yield* Either.right<string, number>(1)
+      return sum
+    })
+    expect(view(result)).toStrictEqual(['right', DEPTH])
+  })
+
+  it('gives a Left yielded after DEPTH steps', () => {
+    const result = Either.do(function* () {
+      let sum = 0
+      for (let i = 0; i < DEPTH; i++)
+        sum += yield* Either.right<string, number>(1)
+      yield* Either.left<string, number>(`stopped at ${sum}`)
+      return sum
+    })
+    expect(view(result)).toStrictEqual(['left', `stopped at ${DEPTH}`])
+  })
+
+  it('lets a throw after DEPTH steps propagate from the do call', () => {
+    const boom = new Error('boom')
+    let caught: unknown
+    try {
+      Either.do(function* () {
+        for (let i = 0; i < DEPTH; i++) yield* Either.right<string, number>(1)
+        throw boom
+      })
+    } catch (e) {
+      caught = e
+    }
+    // toBe, so a stack overflow can't pass as the expected throw.
+    expect(caught).toBe(boom)
+  })
+})
+
+describe('Either.do steps', () => {
+  it('throws a TypeError when the block yields a monad of another kind', () => {
+    // Only a cast can reach this: the types reject the block.
+    const foreign = Except.ok(1) as unknown as Either<string, number>
+    expect(() =>
+      Either.do(function* () {
+        return yield* foreign
+      })
+    ).toThrow(new TypeError('Either.do: the block must yield Eithers'))
+  })
+
+  it('does not run a catch or finally around a yielded Left', () => {
+    const caught = vi.fn()
+    const cleanup = vi.fn()
+    const result = Either.do(function* () {
+      try {
+        return yield* Either.left<string, number>('stop')
+      } catch {
+        caught()
+        return 0
+      } finally {
+        cleanup()
+      }
+    })
+    expect(view(result)).toStrictEqual(['left', 'stop'])
+    expect(caught).not.toHaveBeenCalled()
+    expect(cleanup).not.toHaveBeenCalled()
+  })
+
+  it('gives what Do.run gives over Either.of, in the same number of steps', () => {
+    fc.assert(
+      fc.property(fc.array(arbEither), (items) => {
+        const counted = () => {
+          let steps = 0
+          const block = function* () {
+            let sum = 0
+            for (const item of items) {
+              steps++
+              sum += yield* item
+            }
+            return sum
+          }
+          return { block, steps: () => steps }
+        }
+        const own = counted()
+        const generic = counted()
+        const result = Either.do(own.block)
+        const expected = Do.run(Either.of, generic.block) as Either<
+          string,
+          number
+        >
+        expect(view(result)).toStrictEqual(view(expected))
+        expect(own.steps()).toBe(generic.steps())
+      })
+    )
   })
 })
 

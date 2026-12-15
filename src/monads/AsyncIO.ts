@@ -10,7 +10,7 @@ import { Do } from '../utils/Do.js'
 import { toError } from '../utils/toError.js'
 import { Except } from './Except.js'
 import type { IO } from './IO.js'
-import type { ValueOf } from '../utils/typeOf.js'
+import type { AsyncIOs, ValueOf } from '../utils/typeOf.js'
 
 // The kinds of step an AsyncIO is built from. `run` walks them in a loop, so
 // a chain of any depth starts without one stack frame per step, and then
@@ -47,11 +47,17 @@ const THEN = 6
 const NEST_LIMIT = 256
 let nesting = 0
 
-// The kind check for a bind step's result and for each traverse item.
-const checked = (next: unknown): AsyncIO<unknown> => {
-  if (!(next instanceof AsyncIO)) {
-    throw new TypeError('AsyncIO#bind: f must return an AsyncIO')
-  }
+// What the many-value statics say about an item of another kind. Not bind's
+// message, because a caller of sequence or concurrently passed no function.
+const ITEM_KIND = 'AsyncIO: every item must be an AsyncIO'
+
+// The kind check for a bind step's result, and for each item of traverse and
+// mapConcurrently, which sequence and concurrently are built on.
+const checked = (
+  next: unknown,
+  message = 'AsyncIO#bind: f must return an AsyncIO'
+): AsyncIO<unknown> => {
+  if (!(next instanceof AsyncIO)) throw new TypeError(message)
   return next as AsyncIO<unknown>
 }
 
@@ -247,8 +253,9 @@ export class AsyncIO<A> implements Monad<A> {
    * @returns A promise of the effect's result.
    * @throws TypeError Never thrown: the returned promise rejects with it when a
    *   `bind` step returns a monad of another kind instead of an `AsyncIO`, or
-   *   when a `traverse` or `sequence` item is one. The types rule this out;
-   *   only an untyped `Do.run`/`Do.with` or a cast can reach it.
+   *   when an item of `traverse`, `sequence`, `mapConcurrently` or
+   *   `concurrently` is one. The types rule this out; only an untyped
+   *   `Do.run`/`Do.with` or a cast can reach it.
    * @example
    * import { AsyncIO } from '@b-jones-rfd/func-help'
    *
@@ -548,11 +555,12 @@ export class AsyncIO<A> implements Monad<A> {
       if (copy.length === 0) return new AsyncIO<A[]>(ASYNC, async () => [])
       return new AsyncIO<A[]>(
         THEN,
-        checked(f(copy[0] as T, 0)),
+        checked(f(copy[0] as T, 0), ITEM_KIND),
         async (first: Promise<A>) => {
           const values: A[] = [await first]
           for (let i = 1; i < copy.length; i++) {
-            values.push(await (checked(f(copy[i] as T, i)) as AsyncIO<A>).run())
+            const item = checked(f(copy[i] as T, i), ITEM_KIND) as AsyncIO<A>
+            values.push(await item.run())
           }
           return values
         }
@@ -573,7 +581,9 @@ export class AsyncIO<A> implements Monad<A> {
    *
    * This is Haskell's `sequence` (Data.Traversable). A tuple gives a tuple:
    * `[AsyncIO<number>, AsyncIO<string>]` gives `AsyncIO<[number, string]>`,
-   * with no `as const`. An array gives an array.
+   * with no `as const`. An array gives an array. An inline
+   * `AsyncIO.failed(e)` gives `never` at its position; name the type, as in
+   * `AsyncIO.failed<string>(e)`, to give it one.
    *
    * @typeParam T - The array or tuple of `AsyncIO`s.
    * @param items - The `AsyncIO`s, in order.
@@ -588,10 +598,11 @@ export class AsyncIO<A> implements Monad<A> {
    * ]).run()
    * // host: string, port: number
    */
-  static sequence<const T extends readonly AsyncIO<any>[]>(
-    items: T
+  static sequence<const T extends readonly unknown[]>(
+    items: AsyncIOs<T>
   ): AsyncIO<{ -readonly [K in keyof T]: ValueOf<T[K]> }> {
-    return AsyncIO.traverse(items, (m) => m) as unknown as AsyncIO<{
+    const asyncIOs = items as unknown as readonly AsyncIO<unknown>[]
+    return AsyncIO.traverse(asyncIOs, (m) => m) as unknown as AsyncIO<{
       -readonly [K in keyof T]: ValueOf<T[K]>
     }>
   }
@@ -637,10 +648,11 @@ export class AsyncIO<A> implements Monad<A> {
     return new AsyncIO<A[]>(ASYNC, () =>
       Promise.all(
         copy.map((item, i) => {
-          // A throw from f becomes this item's rejection, so every item still
-          // starts and Promise.all observes every rejection.
+          // A throw from f, or an item of another kind, becomes this item's
+          // rejection, so every item still starts and Promise.all observes
+          // every rejection.
           try {
-            return f(item, i).run()
+            return (checked(f(item, i), ITEM_KIND) as AsyncIO<A>).run()
           } catch (e) {
             return Promise.reject(e)
           }
@@ -664,6 +676,8 @@ export class AsyncIO<A> implements Monad<A> {
    * Haskell's takes two actions and returns a pair, and this one takes any
    * number. A tuple gives a tuple: `[AsyncIO<number>, AsyncIO<string>]` gives
    * `AsyncIO<[number, string]>`, with no `as const`. An array gives an array.
+   * An inline `AsyncIO.failed(e)` gives `never` at its position; name the type,
+   * as in `AsyncIO.failed<string>(e)`, to give it one.
    * Use `sequence` to run them one after another.
    *
    * @typeParam T - The array or tuple of `AsyncIO`s.
@@ -679,10 +693,11 @@ export class AsyncIO<A> implements Monad<A> {
    * ]).run()
    * // user.name and settings.theme are typed
    */
-  static concurrently<const T extends readonly AsyncIO<any>[]>(
-    items: T
+  static concurrently<const T extends readonly unknown[]>(
+    items: AsyncIOs<T>
   ): AsyncIO<{ -readonly [K in keyof T]: ValueOf<T[K]> }> {
-    return AsyncIO.mapConcurrently(items, (m) => m) as unknown as AsyncIO<{
+    const asyncIOs = items as unknown as readonly AsyncIO<unknown>[]
+    return AsyncIO.mapConcurrently(asyncIOs, (m) => m) as unknown as AsyncIO<{
       -readonly [K in keyof T]: ValueOf<T[K]>
     }>
   }

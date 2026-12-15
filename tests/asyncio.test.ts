@@ -1415,7 +1415,7 @@ describe('AsyncIO.traverse with a monad of another kind', () => {
     )
     await expect(io.run()).rejects.toBeInstanceOf(TypeError)
     await expect(io.run()).rejects.toThrow(
-      'AsyncIO#bind: f must return an AsyncIO'
+      'AsyncIO: every item must be an AsyncIO'
     )
   })
 
@@ -1426,8 +1426,36 @@ describe('AsyncIO.traverse with a monad of another kind', () => {
     ])
     await expect(io.run()).rejects.toBeInstanceOf(TypeError)
     await expect(io.run()).rejects.toThrow(
-      'AsyncIO#bind: f must return an AsyncIO'
+      'AsyncIO: every item must be an AsyncIO'
     )
+  })
+})
+
+describe('AsyncIO.mapConcurrently with a monad of another kind', () => {
+  it('rejects run with a TypeError when f returns something other than an AsyncIO, and still calls f for every item', async () => {
+    const f = vi.fn((n: number) =>
+      n === 1 ? (IO.of(n) as unknown as AsyncIO<number>) : AsyncIO.of(n)
+    )
+    await expect(AsyncIO.mapConcurrently([1, 2, 3], f).run()).rejects.toThrow(
+      new TypeError('AsyncIO: every item must be an AsyncIO')
+    )
+    expect(f.mock.calls).toStrictEqual([
+      [1, 0],
+      [2, 1],
+      [3, 2],
+    ])
+  })
+
+  it('rejects run with a TypeError when a concurrently item is something other than an AsyncIO, and still starts the others', async () => {
+    const later = vi.fn(async () => 2)
+    const io = AsyncIO.concurrently([
+      IO.of(1) as unknown as AsyncIO<number>,
+      AsyncIO.from(later),
+    ])
+    await expect(io.run()).rejects.toThrow(
+      new TypeError('AsyncIO: every item must be an AsyncIO')
+    )
+    expect(later).toHaveBeenCalledTimes(1)
   })
 })
 

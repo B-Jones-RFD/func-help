@@ -125,6 +125,39 @@ describe('AsyncIO.sequence and AsyncIO.traverse', () => {
     // @ts-expect-error every item must be an AsyncIO
     AsyncIO.sequence([IO.of(1)])
   })
+
+  it('should infer an inline failure on its own, not from the parameter', () => {
+    expectTypeOf(
+      AsyncIO.sequence([AsyncIO.of(1), AsyncIO.failed(new Error('x'))])
+    ).toEqualTypeOf<AsyncIO<[number, never]>>()
+  })
+
+  it('should give AsyncIO<[]> for an empty tuple', () => {
+    expectTypeOf(AsyncIO.sequence([])).toEqualTypeOf<AsyncIO<[]>>()
+  })
+
+  it('should accept the array of a generic function', () => {
+    const all = <A>(items: readonly AsyncIO<A>[]): AsyncIO<A[]> =>
+      AsyncIO.sequence(items)
+    expectTypeOf(all([AsyncIO.of(1)])).toEqualTypeOf<AsyncIO<number[]>>()
+  })
+
+  it('should fit an inline failure to a declared result type', () => {
+    const e = new Error('x')
+    const tuple: AsyncIO<[number, string]> = AsyncIO.sequence([
+      AsyncIO.of(1),
+      AsyncIO.failed(e),
+    ])
+    const array: AsyncIO<number[]> = AsyncIO.sequence([
+      AsyncIO.of(1),
+      AsyncIO.failed(e),
+    ])
+    const declared = (): AsyncIO<[number, string]> =>
+      AsyncIO.sequence([AsyncIO.of(1), AsyncIO.failed(e)])
+    expectTypeOf(tuple).toEqualTypeOf<AsyncIO<[number, string]>>()
+    expectTypeOf(array).toEqualTypeOf<AsyncIO<number[]>>()
+    expectTypeOf(declared).returns.toEqualTypeOf<AsyncIO<[number, string]>>()
+  })
 })
 
 describe('AsyncIO.concurrently and AsyncIO.mapConcurrently', () => {
@@ -137,9 +170,51 @@ describe('AsyncIO.concurrently and AsyncIO.mapConcurrently', () => {
     ).toEqualTypeOf<AsyncIO<[number, string]>>()
   })
 
-  it('should give an array for an array', () => {
+  it('should give an array for an array, readonly or not', () => {
     const items: AsyncIO<number>[] = []
     expectTypeOf(AsyncIO.concurrently(items)).toEqualTypeOf<AsyncIO<number[]>>()
+    const frozen: readonly AsyncIO<number>[] = []
+    expectTypeOf(AsyncIO.concurrently(frozen)).toEqualTypeOf<
+      AsyncIO<number[]>
+    >()
+  })
+
+  it('should reject an array holding something other than an AsyncIO', () => {
+    // @ts-expect-error every item must be an AsyncIO
+    AsyncIO.concurrently([IO.of(1)])
+  })
+
+  it('should infer an inline failure on its own, not from the parameter', () => {
+    expectTypeOf(
+      AsyncIO.concurrently([AsyncIO.of(1), AsyncIO.failed(new Error('x'))])
+    ).toEqualTypeOf<AsyncIO<[number, never]>>()
+  })
+
+  it('should give AsyncIO<[]> for an empty tuple', () => {
+    expectTypeOf(AsyncIO.concurrently([])).toEqualTypeOf<AsyncIO<[]>>()
+  })
+
+  it('should accept the array of a generic function', () => {
+    const all = <A>(items: readonly AsyncIO<A>[]): AsyncIO<A[]> =>
+      AsyncIO.concurrently(items)
+    expectTypeOf(all([AsyncIO.of(1)])).toEqualTypeOf<AsyncIO<number[]>>()
+  })
+
+  it('should fit an inline failure to a declared result type', () => {
+    const e = new Error('x')
+    const tuple: AsyncIO<[number, string]> = AsyncIO.concurrently([
+      AsyncIO.of(1),
+      AsyncIO.failed(e),
+    ])
+    const array: AsyncIO<number[]> = AsyncIO.concurrently([
+      AsyncIO.of(1),
+      AsyncIO.failed(e),
+    ])
+    const declared = (): AsyncIO<[number, string]> =>
+      AsyncIO.concurrently([AsyncIO.of(1), AsyncIO.failed(e)])
+    expectTypeOf(tuple).toEqualTypeOf<AsyncIO<[number, string]>>()
+    expectTypeOf(array).toEqualTypeOf<AsyncIO<number[]>>()
+    expectTypeOf(declared).returns.toEqualTypeOf<AsyncIO<[number, string]>>()
   })
 
   it('should type mapConcurrently as an AsyncIO of an array', () => {

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
-import { Either, Except } from '../src/index.js'
-import { itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
+import { Do, Either, Except } from '../src/index.js'
+import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
 const arbExcept: fc.Arbitrary<Except<number>> = fc.oneof(
   fc.integer().map((n) => Except.ok(n)),
@@ -566,6 +566,104 @@ describe('Except.do', () => {
         throw boom
       })
     ).toThrow(boom)
+  })
+})
+
+describe('Except.do at depth', () => {
+  it('runs a loop that yields DEPTH times', () => {
+    const result = Except.do(function* () {
+      let sum = 0
+      for (let i = 0; i < DEPTH; i++) sum += yield* Except.ok(1)
+      return sum
+    })
+    expect(view(result)).toStrictEqual(['ok', DEPTH])
+  })
+
+  it('gives a failure yielded after DEPTH steps, holding the same Error', () => {
+    const error = new Error('stopped')
+    let sum = 0
+    const result = Except.do(function* () {
+      for (let i = 0; i < DEPTH; i++) sum += yield* Except.ok(1)
+      yield* Except.failed(error)
+      return sum
+    })
+    expect(
+      result.fold<unknown>(
+        (e) => e,
+        (a) => a
+      )
+    ).toBe(error)
+    expect(sum).toBe(DEPTH)
+  })
+
+  it('lets a throw after DEPTH steps propagate from the do call', () => {
+    const boom = new Error('boom')
+    let caught: unknown
+    try {
+      Except.do(function* () {
+        for (let i = 0; i < DEPTH; i++) yield* Except.ok(1)
+        throw boom
+      })
+    } catch (e) {
+      caught = e
+    }
+    // toBe, so a stack overflow can't pass as the expected throw.
+    expect(caught).toBe(boom)
+  })
+})
+
+describe('Except.do steps', () => {
+  it('throws a TypeError when the block yields a monad of another kind', () => {
+    // Only a cast can reach this: the types reject the block.
+    const foreign = Either.of(1) as unknown as Except<number>
+    expect(() =>
+      Except.do(function* () {
+        return yield* foreign
+      })
+    ).toThrow(new TypeError('Except.do: the block must yield Excepts'))
+  })
+
+  it('does not run a catch or finally around a yielded failure', () => {
+    const caught = vi.fn()
+    const cleanup = vi.fn()
+    const result = Except.do(function* () {
+      try {
+        return yield* Except.failed<number>(new Error('stop'))
+      } catch {
+        caught()
+        return 0
+      } finally {
+        cleanup()
+      }
+    })
+    expect(view(result)).toStrictEqual(['failed', 'stop'])
+    expect(caught).not.toHaveBeenCalled()
+    expect(cleanup).not.toHaveBeenCalled()
+  })
+
+  it('gives what Do.run gives over Except.of, in the same number of steps', () => {
+    fc.assert(
+      fc.property(fc.array(arbExcept), (items) => {
+        const counted = () => {
+          let steps = 0
+          const block = function* () {
+            let sum = 0
+            for (const item of items) {
+              steps++
+              sum += yield* item
+            }
+            return sum
+          }
+          return { block, steps: () => steps }
+        }
+        const own = counted()
+        const generic = counted()
+        const result = Except.do(own.block)
+        const expected = Do.run(Except.of, generic.block) as Except<number>
+        expect(view(result)).toStrictEqual(view(expected))
+        expect(own.steps()).toBe(generic.steps())
+      })
+    )
   })
 })
 

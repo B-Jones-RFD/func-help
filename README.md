@@ -64,7 +64,7 @@ Every type here is a value that describes a computation. `map(f)` transforms the
 
 The types split in two:
 
-- **Eager: `Either` and `Except`.** Each holds a result that already exists, a success or a failure. A failure short-circuits the rest of a chain, and the functions you pass run at the call that receives them. So a recursive loop through `bind` on either one is plain JavaScript recursion, limited by the call stack like any other.
+- **Eager: `Either` and `Except`.** Each holds a result that already exists, a success or a failure. A failure short-circuits the rest of a chain, and the functions you pass run at the call that receives them. So a recursive loop through `bind` on either one, or a `do` block that calls itself, is plain JavaScript recursion, limited by the call stack like any other. A loop inside one `Either.do` or `Except.do` block is not limited: it can `yield*` any number of times.
 - **Lazy: `IO`, `AsyncIO`, `State` and `Reader`.** Each holds a recipe. Building and chaining one runs nothing; your functions run only when you call `run()` (or, for `State`, `eval()` or `exec()`; for `Reader`, `run(env)`), and they run again on every call. `IO`, `AsyncIO`, `State` and `Reader` run a chain of any depth without growing the stack, so a long chain or a recursive loop (retrying, polling, paging) is limited by memory, not the call stack.
 
 All of them implement the `Monad<T>` interface (`map` and `bind`), which is what `Do` builds on.
@@ -530,6 +530,8 @@ product.value // 6
 
 Your monad's `bind` must call its function at most once each time it runs. A generator can't be resumed twice from the same point, so, unlike Haskell's `do`, a block over a list, or any monad that continues more than once, gives wrong results with no error; chain `bind` by hand there.
 
+`Do` calls `bind` inside `bind` for each `yield`. If your `bind` calls its function at once, as `Box`'s does, a block that yields thousands of times overflows the call stack.
+
 **Where a throw surfaces:** a throw in the block surfaces the way your monad surfaces a throw in `bind`.
 
 ## API
@@ -703,6 +705,15 @@ Everything is exported from the root entry. The modules are small, and `sideEffe
 | `AsyncEffect<A>`  | type      | An asynchronous effect: `() => Promise<A>`.                                |
 | `StatePair<S, A>` | type      | The pair a state computation produces: `[result, state]`, result first.    |
 | `Unit`            | type      | `void`: the result of an effect run only for what it does. Haskell's `()`. |
+
+## Changes in 0.9
+
+0.9.0 corrects one type before 1.0 settles the API.
+
+- **`IO.sequence`, `AsyncIO.sequence` and `AsyncIO.concurrently` type an inline `failed` as `never`, not `any`.** In `IO.sequence([IO.of(1), IO.failed(error)])` the second value was `any`, so code using it was not checked. If that code no longer compiles, name the type: `IO.failed<string>(error)`. Three related cases change too:
+  - **An inline `AsyncIO.from` whose promise has no type** was `any`. It is now `never` if the promise always rejects, and `unknown` for `new Promise(…)`. Write `new Promise<string>(…)`.
+  - **A list typed `any`** now gives an array of `never`, as `Except.sequence` does. Give the list a type.
+  - **A generic function of your own that passes a tuple on:** `items: T`, with `T extends readonly IO<any>[]`, may still compile but give an array of `any`, and `items: { [K in keyof T]: IO<T[K]> }` no longer compiles. Pass `items as unknown as readonly IO<unknown>[]` and cast the result, or take `readonly IO<A>[]` if you don't need a tuple.
 
 ## Changes in 0.8
 

@@ -34,7 +34,8 @@ import type { Monad } from '../types.js'
  * unnoticed: running an `IO`, `AsyncIO`, `State` or `Reader` block fails with
  * a `TypeError` in most cases, but a mixed block can also give a result, or a
  * value of the wrong kind, with no error. Each package type's own `do` rejects
- * a mixed block at compile time.
+ * a mixed block at compile time, and `Either.do` and `Except.do` also throw a
+ * `TypeError` if a cast gets past that.
  *
  * The monad's `bind` must call its function at most once each time it runs. A
  * generator can't be resumed twice from the same point, so, unlike Haskell's
@@ -68,6 +69,11 @@ export class Do {
    * The block's monad comes from `of`, not from the yielded values, so a
    * block that yields nothing still has a monad to return.
    * If `gen` throws, the error surfaces as the underlying monad's `bind` surfaces it.
+   *
+   * Each `yield` calls `bind` inside the one before. Over a monad whose `bind`
+   * calls its function at once (`Either`, `Except`, or a simple class of your
+   * own), a long loop in the block therefore overflows the stack, with a
+   * `RangeError`. `Either.do` and `Except.do` have no such limit.
    *
    * @typeParam A - The value the generator returns.
    * @param of - The underlying monad's `of`, used to start the block and wrap

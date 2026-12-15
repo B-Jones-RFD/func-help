@@ -136,6 +136,32 @@ describe('IO.sequence and IO.traverse', () => {
     // @ts-expect-error every item must be an IO
     IO.sequence([AsyncIO.of(1)])
   })
+
+  it('should infer an inline failure on its own, not from the parameter', () => {
+    expectTypeOf(
+      IO.sequence([IO.of(1), IO.failed(new Error('x'))])
+    ).toEqualTypeOf<IO<[number, never]>>()
+  })
+
+  it('should give IO<[]> for an empty tuple', () => {
+    expectTypeOf(IO.sequence([])).toEqualTypeOf<IO<[]>>()
+  })
+
+  it('should accept the array of a generic function', () => {
+    const all = <A>(items: readonly IO<A>[]): IO<A[]> => IO.sequence(items)
+    expectTypeOf(all([IO.of(1)])).toEqualTypeOf<IO<number[]>>()
+  })
+
+  it('should fit an inline failure to a declared result type', () => {
+    const e = new Error('x')
+    const tuple: IO<[number, string]> = IO.sequence([IO.of(1), IO.failed(e)])
+    const array: IO<number[]> = IO.sequence([IO.of(1), IO.failed(e)])
+    const declared = (): IO<[number, string]> =>
+      IO.sequence([IO.of(1), IO.failed(e)])
+    expectTypeOf(tuple).toEqualTypeOf<IO<[number, string]>>()
+    expectTypeOf(array).toEqualTypeOf<IO<number[]>>()
+    expectTypeOf(declared).returns.toEqualTypeOf<IO<[number, string]>>()
+  })
 })
 
 describe('IO helper types', () => {

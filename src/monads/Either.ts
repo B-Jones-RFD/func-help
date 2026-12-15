@@ -6,7 +6,6 @@
  */
 
 import type { Monad, Unit } from '../types.js'
-import { Do } from '../utils/Do.js'
 import type { Eithers, LeftOf, RightOf } from '../utils/typeOf.js'
 
 /**
@@ -715,6 +714,9 @@ export class Either<L, R> implements Monad<R> {
    * `finally` around the `yield*` does not run. Recover on the step itself, as
    * in `yield* m.catchError(…)`.
    *
+   * The block runs in a loop, so it can `yield*` any number of times without
+   * growing the stack. A block that calls itself is still plain recursion.
+   *
    * The result's Left type is the union of the Left types of every Either the
    * block yields.
    *
@@ -723,6 +725,8 @@ export class Either<L, R> implements Monad<R> {
    * @param block - A generator function that `yield*`s Eithers and returns
    *   the result.
    * @returns A Right holding what the block returns, or the first Left.
+   * @throws TypeError When the block yields something other than an
+   *   `Either`. The types rule this out; only a cast can reach it.
    * @example
    * import { Either } from '@b-jones-rfd/func-help'
    *
@@ -742,10 +746,19 @@ export class Either<L, R> implements Monad<R> {
   static do<Y extends Either<any, any>, A>(
     block: () => Generator<Y, A, unknown>
   ): Either<Y extends Either<infer L, any> ? L : never, A> {
-    return Do.run(Either.of, block) as Either<
-      Y extends Either<infer L, any> ? L : never,
-      A
-    >
+    const iterator = block()
+    let result = iterator.next()
+    while (!result.done) {
+      const m: unknown = result.value
+      if (!(m instanceof Either)) {
+        throw new TypeError('Either.do: the block must yield Eithers')
+      }
+      // Leave the generator suspended: closing it would run a `finally` in the
+      // block, which the lazy types' do blocks don't do.
+      if (m.tag === 'left') return m
+      result = iterator.next(m.value)
+    }
+    return Either.right(result.value)
   }
 
   /**

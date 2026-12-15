@@ -367,6 +367,18 @@ export const ioTraverse: IO<number[]> = IO.traverse(
   (n: number): IO<number> => IO.of(n)
 )
 export const ioSequence: IO<[number, string]> = IO.sequence([io, IO.of('a')])
+const ioSequenceFailedInferred = IO.sequence([
+  io,
+  IO.failed(new Error('failed')),
+])
+export const ioSequenceFailedIsExact: Equal<
+  typeof ioSequenceFailedInferred,
+  IO<[number, never]>
+> = true
+export const ioSequenceFailedDeclared: IO<[number, string]> = IO.sequence([
+  io,
+  IO.failed(new Error('failed')),
+])
 
 export const asyncIOTraverse: AsyncIO<number[]> = AsyncIO.traverse(
   [1, 2],
@@ -392,6 +404,26 @@ export const asyncIOConcurrentlyIsExact: Equal<
 > = true
 export const asyncIOConcurrently: AsyncIO<[number, string]> =
   concurrentlyInferred
+const asyncIOSequenceFailedInferred = AsyncIO.sequence([
+  asyncIO,
+  AsyncIO.failed(new Error('failed')),
+])
+export const asyncIOSequenceFailedIsExact: Equal<
+  typeof asyncIOSequenceFailedInferred,
+  AsyncIO<[number, never]>
+> = true
+export const asyncIOSequenceFailedDeclared: AsyncIO<[number, string]> =
+  AsyncIO.sequence([asyncIO, AsyncIO.failed(new Error('failed'))])
+const asyncIOConcurrentlyFailedInferred = AsyncIO.concurrently([
+  asyncIO,
+  AsyncIO.failed(new Error('failed')),
+])
+export const asyncIOConcurrentlyFailedIsExact: Equal<
+  typeof asyncIOConcurrentlyFailedInferred,
+  AsyncIO<[number, never]>
+> = true
+export const asyncIOConcurrentlyFailedDeclared: AsyncIO<[number, string]> =
+  AsyncIO.concurrently([asyncIO, AsyncIO.failed(new Error('failed'))])
 
 // Reader. readerNarrow checks contravariance in the environment on 5.8, and
 // Equal checks that Reader.do infers the most specific environment yielded.

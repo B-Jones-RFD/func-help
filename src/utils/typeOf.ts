@@ -41,6 +41,27 @@ export type Excepts<T> = {
   readonly [K in keyof T]: T[K] extends Except<any> ? T[K] : Except<unknown>
 }
 
+/**
+ * The parameter type of `IO.sequence`, as `Excepts` is for `Except.sequence`:
+ * an inline `IO.failed(e)` would otherwise infer its value type from a
+ * `readonly IO<any>[]` constraint as `any`.
+ *
+ * The fallback is `IO<never>`, not `IO<unknown>`, because where the result's
+ * type is declared it is what an inline element infers from: `IO.failed(e)`
+ * would become `IO<unknown>`, which doesn't fit the declared type.
+ */
+export type IOs<T> = {
+  readonly [K in keyof T]: T[K] extends IO<any> ? T[K] : IO<never>
+}
+
+/**
+ * The parameter type of `AsyncIO.sequence` and `AsyncIO.concurrently`, as
+ * `IOs` is for `IO.sequence`.
+ */
+export type AsyncIOs<T> = {
+  readonly [K in keyof T]: T[K] extends AsyncIO<any> ? T[K] : AsyncIO<never>
+}
+
 /** The Left type of an `Either`, or the union of them for a union. */
 export type LeftOf<E> = E extends Either<infer L, any> ? L : never
 

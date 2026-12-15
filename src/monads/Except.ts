@@ -7,7 +7,6 @@
  */
 
 import type { Monad, Unit } from '../types.js'
-import { Do } from '../utils/Do.js'
 import { Either } from './Either.js'
 import { toError } from '../utils/toError.js'
 import type { Excepts, ValueOf } from '../utils/typeOf.js'
@@ -627,11 +626,16 @@ export class Except<A> implements Monad<A> {
    * `finally` around the `yield*` does not run. Recover on the step itself, as
    * in `yield* m.catchError(…)`.
    *
+   * The block runs in a loop, so it can `yield*` any number of times without
+   * growing the stack. A block that calls itself is still plain recursion.
+   *
    * @typeParam A - The value the block returns.
    * @param block - A generator function that `yield*`s Excepts and returns
    *   the result.
    * @returns An ok `Except` holding what the block returns, or the first
    *   failure.
+   * @throws TypeError When the block yields something other than an
+   *   `Except`. The types rule this out; only a cast can reach it.
    * @example
    * import { Except } from '@b-jones-rfd/func-help'
    *
@@ -647,7 +651,19 @@ export class Except<A> implements Monad<A> {
    * }) // Except<number>, ok 3
    */
   static do<A>(block: () => Generator<Except<unknown>, A, unknown>): Except<A> {
-    return Do.run(Except.of, block) as Except<A>
+    const iterator = block()
+    let result = iterator.next()
+    while (!result.done) {
+      const m: unknown = result.value
+      if (!(m instanceof Except)) {
+        throw new TypeError('Except.do: the block must yield Excepts')
+      }
+      // Leave the generator suspended: closing it would run a `finally` in the
+      // block, which the lazy types' do blocks don't do.
+      if (m.tag === 'failed') return m
+      result = iterator.next(m.value)
+    }
+    return Except.ok(result.value)
   }
 
   /**

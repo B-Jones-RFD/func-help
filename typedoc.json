@@ -12,8 +12,10 @@
   "treatWarningsAsErrors": false,
   "cleanOutputDir": true,
   "intentionallyNotExported": [
+    "AsyncIOs",
     "Eithers",
     "Excepts",
+    "IOs",
     "LeftOf",
     "RightOf",
     "ValueOf"
