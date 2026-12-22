@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Do, IO, Reader } from '../src/index.js'
 import {
   DEPTH,
@@ -282,7 +282,7 @@ const arbReader: fc.Arbitrary<Reader<number, number>> = fc.oneof(
 )
 // Readers are compared by running both on each of these environments: 0 and
 // ten drawn once from a fixed seed, so every run uses the same ones.
-const probes = [0, ...fc.sample(fc.integer(), { numRuns: 10, seed: 1 })]
+const probes = [0, ...(await fc.sample(fc.integer(), { numRuns: 10, seed: 1 }))]
 const sameOnProbes = (x: Reader<number, number>, y: Reader<number, number>) =>
   probes.every((e) => x.run(e) === y.run(e))
 
@@ -457,8 +457,8 @@ describe('Reader helpers laws', () => {
       )
     )
 
-  it('join of of of a equals of a', () => {
-    fc.assert(
+  it('join of of of a equals of a', async () => {
+    await fc.assert(
       fc.property(fc.integer(), (a) =>
         sameOnProbes(
           Reader.join(
@@ -472,8 +472,8 @@ describe('Reader helpers laws', () => {
     )
   })
 
-  it('join equals bind with identity', () => {
-    fc.assert(
+  it('join equals bind with identity', async () => {
+    await fc.assert(
       fc.property(arbNested, (mm) =>
         sameOnProbes(
           Reader.join(mm),
@@ -483,8 +483,8 @@ describe('Reader helpers laws', () => {
     )
   })
 
-  it('as equals map to a constant, and asUnit equals map to undefined', () => {
-    fc.assert(
+  it('as equals map to a constant, and asUnit equals map to undefined', async () => {
+    await fc.assert(
       fc.property(
         arbReader,
         fc.integer(),

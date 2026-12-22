@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Do, Either, Except } from '../src/index.js'
 import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
@@ -641,8 +641,8 @@ describe('Except.do steps', () => {
     expect(cleanup).not.toHaveBeenCalled()
   })
 
-  it('gives what Do.run gives over Except.of, in the same number of steps', () => {
-    fc.assert(
+  it('gives what Do.run gives over Except.of, in the same number of steps', async () => {
+    await fc.assert(
       fc.property(fc.array(arbExcept), (items) => {
         const counted = () => {
           let steps = 0
@@ -680,24 +680,24 @@ describe('Except failure-side laws', () => {
       (a) => ['right', a]
     )
 
-  it('mapError(id) is the identity', () => {
-    fc.assert(
+  it('mapError(id) is the identity', async () => {
+    await fc.assert(
       fc.property(arbExcept, (x) => {
         expect(view(x.mapError((e) => e))).toStrictEqual(view(x))
       })
     )
   })
 
-  it('tap with a no-op is the identity', () => {
-    fc.assert(
+  it('tap with a no-op is the identity', async () => {
+    await fc.assert(
       fc.property(arbExcept, (x) => {
         expect(view(x.tap(() => {}))).toStrictEqual(view(x))
       })
     )
   })
 
-  it('catchError on a failure is the handler applied to the error', () => {
-    fc.assert(
+  it('catchError on a failure is the handler applied to the error', async () => {
+    await fc.assert(
       fc.property(fc.string(), arbHandler, (message, h) => {
         const error = new Error(message)
         expect(view(Except.failed<number>(error).catchError(h))).toStrictEqual(
@@ -707,24 +707,24 @@ describe('Except failure-side laws', () => {
     )
   })
 
-  it('catchError on a success is the success', () => {
-    fc.assert(
+  it('catchError on a success is the success', async () => {
+    await fc.assert(
       fc.property(fc.integer(), arbHandler, (a, h) => {
         expect(view(Except.ok(a).catchError(h))).toStrictEqual(['ok', a])
       })
     )
   })
 
-  it('fromEither(x.toEither()) is x', () => {
-    fc.assert(
+  it('fromEither(x.toEither()) is x', async () => {
+    await fc.assert(
       fc.property(arbExcept, (x) => {
         expect(view(Except.fromEither(x.toEither()))).toStrictEqual(view(x))
       })
     )
   })
 
-  it('fromEither(e).toEither() is e', () => {
-    fc.assert(
+  it('fromEither(e).toEither() is e', async () => {
+    await fc.assert(
       fc.property(arbEitherError, (e) => {
         expect(viewEither(Except.fromEither(e).toEither())).toStrictEqual(
           viewEither(e)
@@ -843,8 +843,8 @@ describe('Except many-values laws', () => {
     )
   const arbF = fc.func<[number, number], Except<number>>(arbExcept)
 
-  it('traverse(xs, f) is sequence(xs.map(f))', () => {
-    fc.assert(
+  it('traverse(xs, f) is sequence(xs.map(f))', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.integer()), arbF, (xs, f) => {
         expect(viewList(Except.traverse(xs, f))).toStrictEqual(
           viewList(Except.sequence(xs.map((x, i) => f(x, i))))
@@ -873,8 +873,8 @@ describe('Except helpers laws', () => {
     fc.string().map((s) => Except.failed<Except<number>>(new Error(s)))
   )
 
-  it('join of of of a equals of a', () => {
-    fc.assert(
+  it('join of of of a equals of a', async () => {
+    await fc.assert(
       fc.property(fc.integer(), (a) => {
         expect(view(Except.join(Except.of(Except.of(a))))).toStrictEqual(
           view(Except.of(a))
@@ -883,16 +883,16 @@ describe('Except helpers laws', () => {
     )
   })
 
-  it('join equals bind with identity', () => {
-    fc.assert(
+  it('join equals bind with identity', async () => {
+    await fc.assert(
       fc.property(arbNested, (mm) => {
         expect(view(Except.join(mm))).toStrictEqual(view(mm.bind((x) => x)))
       })
     )
   })
 
-  it('join gives an outer or inner failure with the same Error', () => {
-    fc.assert(
+  it('join gives an outer or inner failure with the same Error', async () => {
+    await fc.assert(
       fc.property(fc.string(), (s) => {
         const error = new Error(s)
         expect(errorOf(Except.join(Except.failed<Except<number>>(error)))).toBe(
@@ -905,8 +905,8 @@ describe('Except helpers laws', () => {
     )
   })
 
-  it('as equals map to a constant, and asUnit equals map to undefined', () => {
-    fc.assert(
+  it('as equals map to a constant, and asUnit equals map to undefined', async () => {
+    await fc.assert(
       fc.property(arbExcept, fc.integer(), (m, b) => {
         expect(rawView(m.as(b))).toBe(rawView(m.map(() => b)))
         expect(rawView(m.asUnit())).toBe(rawView(m.map(() => undefined)))
@@ -914,8 +914,8 @@ describe('Except helpers laws', () => {
     )
   })
 
-  it('as and asUnit keep a failure, holding the same Error', () => {
-    fc.assert(
+  it('as and asUnit keep a failure, holding the same Error', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.integer(), (s, b) => {
         const error = new Error(s)
         const m = Except.failed<number>(error)

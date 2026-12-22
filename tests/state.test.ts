@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Do, IO, State } from '../src/index.js'
 import {
   DEPTH,
@@ -384,8 +384,8 @@ describe('State helpers laws', () => {
       )
     )
 
-  it('join of of of a equals of a', () => {
-    fc.assert(
+  it('join of of of a equals of a', async () => {
+    await fc.assert(
       fc.property(fc.integer(), (a) =>
         sameOnProbes(
           State.join(
@@ -397,8 +397,8 @@ describe('State helpers laws', () => {
     )
   })
 
-  it('join equals bind with identity', () => {
-    fc.assert(
+  it('join equals bind with identity', async () => {
+    await fc.assert(
       fc.property(arbNested, (mm) =>
         sameOnProbes(
           State.join(mm),
@@ -408,8 +408,8 @@ describe('State helpers laws', () => {
     )
   })
 
-  it('as equals map to a constant, and asUnit equals map to undefined', () => {
-    fc.assert(
+  it('as equals map to a constant, and asUnit equals map to undefined', async () => {
+    await fc.assert(
       fc.property(
         arbState,
         fc.integer(),
