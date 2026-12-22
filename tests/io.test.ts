@@ -1,5 +1,5 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { type Unit, Except, IO, State } from '../src/index.js'
 import { DEPTH, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
@@ -645,8 +645,8 @@ describe('IO many-values laws', () => {
   )
   const arbF = fc.func<[number, number], IO<number>>(arbIOOrThrow)
 
-  it('traverse(xs, f) is sequence(xs.map(f))', () => {
-    fc.assert(
+  it('traverse(xs, f) is sequence(xs.map(f))', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.integer()), arbF, (xs, f) => {
         expect(runView(IO.traverse(xs, f))).toStrictEqual(
           runView(IO.sequence(xs.map((x, i) => f(x, i))))
@@ -861,24 +861,24 @@ describe('IO helpers laws', () => {
       (a) => ['ok', a]
     )
 
-  it('join of of of a equals of a', () => {
-    fc.assert(
+  it('join of of of a equals of a', async () => {
+    await fc.assert(
       fc.property(fc.integer(), (a) => {
         expect(IO.join(IO.of(IO.of(a))).run()).toBe(IO.of(a).run())
       })
     )
   })
 
-  it('join equals bind with identity', () => {
-    fc.assert(
+  it('join equals bind with identity', async () => {
+    await fc.assert(
       fc.property(arbNested, (mm) => {
         expect(IO.join(mm).run()).toBe(mm.bind((x) => x).run())
       })
     )
   })
 
-  it('as equals map to a constant, and asUnit equals map to undefined', () => {
-    fc.assert(
+  it('as equals map to a constant, and asUnit equals map to undefined', async () => {
+    await fc.assert(
       fc.property(arbIO, fc.integer(), (m, b) => {
         expect(m.as(b).run()).toBe(m.map(() => b).run())
         expect(m.asUnit().run()).toBe(m.map(() => undefined).run())
@@ -886,8 +886,8 @@ describe('IO helpers laws', () => {
     )
   })
 
-  it('fromExcept is the inverse of attempt', () => {
-    fc.assert(
+  it('fromExcept is the inverse of attempt', async () => {
+    await fc.assert(
       fc.property(arbExcept, (x) => {
         const [tag, value] = parts(IO.fromExcept(x).attempt().run())
         const [xTag, xValue] = parts(x)
@@ -897,8 +897,8 @@ describe('IO helpers laws', () => {
     )
   })
 
-  it('failed gives a failed Except holding the error through attempt', () => {
-    fc.assert(
+  it('failed gives a failed Except holding the error through attempt', async () => {
+    await fc.assert(
       fc.property(fc.string(), (s) => {
         const error = new Error(s)
         expect(parts(IO.failed<number>(error).attempt().run())).toStrictEqual([

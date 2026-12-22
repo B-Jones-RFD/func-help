@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Do, Either, Except } from '../src/index.js'
 import {
   DEPTH,
@@ -619,8 +619,8 @@ describe('Either.do steps', () => {
     expect(cleanup).not.toHaveBeenCalled()
   })
 
-  it('gives what Do.run gives over Either.of, in the same number of steps', () => {
-    fc.assert(
+  it('gives what Do.run gives over Either.of, in the same number of steps', async () => {
+    await fc.assert(
       fc.property(fc.array(arbEither), (items) => {
         const counted = () => {
           let steps = 0
@@ -652,16 +652,16 @@ describe('Either failure-side laws', () => {
   const str = fc.func<[string], string>(fc.string())
   const num = fc.func<[number], number>(fc.integer())
 
-  it('mapLeft(id) is the identity', () => {
-    fc.assert(
+  it('mapLeft(id) is the identity', async () => {
+    await fc.assert(
       fc.property(arbEither, (x) => {
         expect(view(x.mapLeft((l) => l))).toStrictEqual(view(x))
       })
     )
   })
 
-  it('mapLeft composes', () => {
-    fc.assert(
+  it('mapLeft composes', async () => {
+    await fc.assert(
       fc.property(arbEither, str, str, (x, f, g) => {
         expect(view(x.mapLeft(f).mapLeft(g))).toStrictEqual(
           view(x.mapLeft((l) => g(f(l))))
@@ -670,24 +670,24 @@ describe('Either failure-side laws', () => {
     )
   })
 
-  it('bimap(f, g) is mapLeft(f).map(g)', () => {
-    fc.assert(
+  it('bimap(f, g) is mapLeft(f).map(g)', async () => {
+    await fc.assert(
       fc.property(arbEither, str, num, (x, f, g) => {
         expect(view(x.bimap(f, g))).toStrictEqual(view(x.mapLeft(f).map(g)))
       })
     )
   })
 
-  it('tap with a no-op is the identity', () => {
-    fc.assert(
+  it('tap with a no-op is the identity', async () => {
+    await fc.assert(
       fc.property(arbEither, (x) => {
         expect(view(x.tap(() => {}))).toStrictEqual(view(x))
       })
     )
   })
 
-  it('catchError on a Left is the handler applied to it', () => {
-    fc.assert(
+  it('catchError on a Left is the handler applied to it', async () => {
+    await fc.assert(
       fc.property(
         fc.string(),
         fc.func<[string], Either<string, number>>(arbEither),
@@ -700,8 +700,8 @@ describe('Either failure-side laws', () => {
     )
   })
 
-  it('catchError on a Right is the Right', () => {
-    fc.assert(
+  it('catchError on a Right is the Right', async () => {
+    await fc.assert(
       fc.property(
         fc.integer(),
         fc.func<[string], Either<string, number>>(arbEither),
@@ -925,8 +925,8 @@ describe('Either many-values laws', () => {
     )
   const arbF = fc.func<[number, number], Either<string, number>>(arbEither)
 
-  it('traverse(xs, f) is sequence(xs.map(f))', () => {
-    fc.assert(
+  it('traverse(xs, f) is sequence(xs.map(f))', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.integer()), arbF, (xs, f) => {
         expect(viewList(Either.traverse(xs, f))).toStrictEqual(
           viewList(Either.sequence(xs.map((x, i) => f(x, i))))
@@ -935,7 +935,7 @@ describe('Either many-values laws', () => {
     )
   })
 
-  it('sequence(xs) is the first Left, or else every Right in order', () => {
+  it('sequence(xs) is the first Left, or else every Right in order', async () => {
     const reference = (xs: Either<string, number>[]): ListView => {
       const values: number[] = []
       for (const x of xs) {
@@ -945,7 +945,7 @@ describe('Either many-values laws', () => {
       }
       return ['right', values]
     }
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(arbEither), (xs) => {
         expect(viewList(Either.sequence(xs))).toStrictEqual(reference(xs))
       })
@@ -968,7 +968,7 @@ describe('Either.sequenceAll properties', () => {
       )
     ).length
 
-  it('sequenceAll(xs) is every Left in order, or else every Right in order', () => {
+  it('sequenceAll(xs) is every Left in order, or else every Right in order', async () => {
     const reference = (xs: Either<string, number>[]): ListView => {
       const lefts: string[] = []
       const rights: number[] = []
@@ -980,15 +980,15 @@ describe('Either.sequenceAll properties', () => {
       }
       return lefts.length > 0 ? ['left', lefts] : ['right', rights]
     }
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(arbEither), (xs) => {
         expect(viewList(Either.sequenceAll(xs))).toStrictEqual(reference(xs))
       })
     )
   })
 
-  it('the Left holds exactly as many values as there are Lefts', () => {
-    fc.assert(
+  it('the Left holds exactly as many values as there are Lefts', async () => {
+    await fc.assert(
       fc.property(fc.array(arbEither), (xs) => {
         const lefts = countLefts(xs)
         Either.sequenceAll(xs).fold(
@@ -999,8 +999,8 @@ describe('Either.sequenceAll properties', () => {
     )
   })
 
-  it('sequenceAll(xs) is sequence(xs) when every item is Right', () => {
-    fc.assert(
+  it('sequenceAll(xs) is sequence(xs) when every item is Right', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.integer()), (ns) => {
         const xs = ns.map((n) => Either.right<string, number>(n))
         expect(
@@ -1018,8 +1018,8 @@ describe('Either.sequenceAll properties', () => {
     )
   })
 
-  it("sequenceAll's first Left is sequence's Left", () => {
-    fc.assert(
+  it("sequenceAll's first Left is sequence's Left", async () => {
+    await fc.assert(
       fc.property(fc.array(arbEither), (xs) => {
         fc.pre(countLefts(xs) > 0)
         const all = Either.sequenceAll(xs).fold<unknown>(
@@ -1183,8 +1183,8 @@ describe('Either helpers laws', () => {
       () => 'right'
     )
 
-  it('join of of of a equals of a', () => {
-    fc.assert(
+  it('join of of of a equals of a', async () => {
+    await fc.assert(
       fc.property(fc.integer(), (a) => {
         expect(rawView(Either.join(Either.of(Either.of(a))))).toBe(
           rawView(Either.of(a))
@@ -1193,16 +1193,16 @@ describe('Either helpers laws', () => {
     )
   })
 
-  it('join equals bind with identity', () => {
-    fc.assert(
+  it('join equals bind with identity', async () => {
+    await fc.assert(
       fc.property(arbNested, (mm) => {
         expect(view(Either.join(mm))).toStrictEqual(view(mm.bind((x) => x)))
       })
     )
   })
 
-  it('join gives an outer or inner Left as the same value', () => {
-    fc.assert(
+  it('join gives an outer or inner Left as the same value', async () => {
+    await fc.assert(
       fc.property(fc.string(), (s) => {
         const left = { s }
         const outer = Either.left<typeof left, Either<typeof left, number>>(
@@ -1217,8 +1217,8 @@ describe('Either helpers laws', () => {
     )
   })
 
-  it('as equals map to a constant, and asUnit equals map to undefined', () => {
-    fc.assert(
+  it('as equals map to a constant, and asUnit equals map to undefined', async () => {
+    await fc.assert(
       fc.property(arbEither, fc.integer(), (m, b) => {
         expect(rawView(m.as(b))).toBe(rawView(m.map(() => b)))
         expect(rawView(m.asUnit())).toBe(rawView(m.map(() => undefined)))
@@ -1226,8 +1226,8 @@ describe('Either helpers laws', () => {
     )
   })
 
-  it('as and asUnit keep a Left as the same instance', () => {
-    fc.assert(
+  it('as and asUnit keep a Left as the same instance', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.integer(), (s, b) => {
         const m = Either.left<{ s: string }, number>({ s })
         expect(m.as(b)).toBe(m)

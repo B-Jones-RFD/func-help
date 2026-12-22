@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { AsyncIO, Except, IO } from '../src/index.js'
 import { DEPTH, delay, itObeysDoLaws, itObeysMonadLaws } from './test-utils.js'
 
